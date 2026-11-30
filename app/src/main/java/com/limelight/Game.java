@@ -31,6 +31,8 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
+import com.limelight.ui.keys.FloatingKeysController;
+import com.limelight.ui.keys.KeySender;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
@@ -137,6 +139,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean waitingForAllModifiersUp = false;
     private int specialKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private StreamView streamView;
+    private FloatingKeysController floatingKeys;
     private long lastAbsTouchUpTime = 0;
     private long lastAbsTouchDownTime = 0;
     private float lastAbsTouchUpX, lastAbsTouchUpY;
@@ -240,6 +243,29 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         streamView.setOnGenericMotionListener(this);
         streamView.setOnKeyListener(this);
         streamView.setInputCallbacks(this);
+
+        if (prefConfig.showFloatingKeys) {
+            floatingKeys = new FloatingKeysController(this, streamView, new KeySender.Host() {
+                @Override
+                public boolean isReady() {
+                    return connected && conn != null;
+                }
+
+                @Override
+                public void sendKey(short keyMap, byte direction, byte modifiers) {
+                    if (connected && conn != null) {
+                        conn.sendKeyboardInput(keyMap, direction, modifiers, (byte) 0);
+                    }
+                }
+
+                @Override
+                public void sendText(String text) {
+                    if (connected && conn != null) {
+                        conn.sendUtf8Text(text);
+                    }
+                }
+            });
+        }
 
         // Listen for touch events on the background touch view to enable trackpad mode
         // to work on areas outside of the StreamView itself. We use a separate View
@@ -1061,7 +1087,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (floatingKeys != null && floatingKeys.handleBack(event)) {
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     protected void onPause() {
+        if (floatingKeys != null) {
+            floatingKeys.onPause();
+        }
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -2227,6 +2264,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void stopConnection() {
         if (connecting || connected) {
+            if (floatingKeys != null) {
+                floatingKeys.onDisconnected();
+            }
             connecting = connected = false;
             updatePipAutoEnter();
 
@@ -2414,6 +2454,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 connected = true;
                 connecting = false;
                 updatePipAutoEnter();
+
+                if (floatingKeys != null) {
+                    floatingKeys.onConnected();
+                }
 
                 // Hide the mouse cursor now after a short delay.
                 // Doing it before dismissing the spinner seems to be undone

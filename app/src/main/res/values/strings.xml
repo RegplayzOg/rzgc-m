@@ -303,4 +303,6 @@
     <string name="analogscroll_none">None (both sticks move the mouse)</string>
     <string name="analogscroll_right">Right analog stick</string>
     <string name="analogscroll_left">Left analog stick</string>
+    <string name="title_checkbox_show_floating_keys">Show floating keys button</string>
+    <string name="summary_checkbox_show_floating_keys">Show a movable button while streaming that opens a panel with a typing field, modifier keys, function keys and key combos</string>
 </resources>
