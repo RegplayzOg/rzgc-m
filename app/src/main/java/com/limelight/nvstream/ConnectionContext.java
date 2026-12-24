@@ -20,6 +20,7 @@ public class ConnectionContext {
     public String serverAppVersion;
     public String serverGfeVersion;
     public int serverCodecModeSupport;
+    public long permissions = -1;
 
     // This is the sessionUrl0 tag from /resume and /launch
     public String rtspSessionUrl;

@@ -7,6 +7,7 @@ import java.net.InetAddress;
 import java.util.Scanner;
 
 import com.limelight.LimeLog;
+import com.limelight.nvstream.http.AddressBook;
 import com.limelight.nvstream.http.ComputerDetails;
 
 public class WakeOnLanSender {
@@ -67,13 +68,9 @@ public class WakeOnLanSender {
             // Try all resolved remote and local addresses and broadcast addresses.
             // The broadcast address is required to avoid stale ARP cache entries
             // making the sleeping machine unreachable.
-            for (ComputerDetails.AddressTuple address : new ComputerDetails.AddressTuple[] {
-                    computer.localAddress, computer.remoteAddress,
-                    computer.manualAddress, computer.ipv6Address,
-            }) {
-                if (address == null) {
-                    continue;
-                }
+            computer.collectAddresses();
+            for (AddressBook.Entry entry : computer.addresses.entries()) {
+                ComputerDetails.AddressTuple address = entry.address;
 
                 try {
                     sendPacketsForAddress(InetAddress.getByName("255.255.255.255"), address.port, sock, payload);

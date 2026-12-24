@@ -98,7 +98,7 @@ public class AddComputerManually extends Activity {
         }
     }
 
-    private URI parseRawUserInputToUri(String rawUserInput) {
+    public static URI parseRawUserInputToUri(String rawUserInput) {
         try {
             // Try adding a scheme and parsing the remaining input.
             // This handles input like 127.0.0.1:47989, [::1], [::1]:47989, and 127.0.0.1.

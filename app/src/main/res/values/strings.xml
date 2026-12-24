@@ -23,6 +23,37 @@
     <string name="pcview_menu_test_network">Test Network Connection</string>
     <string name="pcview_menu_details">View Details</string>
     <string name="pcview_menu_eol">NVIDIA GameStream End-of-Service</string>
+    <string name="pcview_menu_route">Connection: %1$s</string>
+
+    <string name="route_auto">Auto</string>
+    <string name="route_home">Home</string>
+    <string name="route_tailscale">Tailscale</string>
+    <string name="route_internet">Internet</string>
+    <string name="route_auto_using">Auto · %1$s</string>
+    <string name="route_no_answer">%1$s: no\u00A0answer</string>
+    <string name="route_switch_to_auto">Switch to Auto</string>
+    <string name="route_button_description">Connection: %1$s. Tap to change.</string>
+    <string name="route_title">Connect to %1$s through</string>
+    <string name="route_auto_detail">Tries Home, then Tailscale, then Internet</string>
+    <string name="route_auto_detail_using">Using %1$s now</string>
+    <string name="route_in_use">%1$s, in use now</string>
+    <string name="route_no_address">No address saved</string>
+    <string name="route_add">Add</string>
+    <string name="route_add_address">Add address</string>
+    <string name="route_add_title">Add %1$s address</string>
+    <string name="route_add_msg">Adds another way to reach %1$s. It stays paired, so you won\'t need a PIN.</string>
+    <string name="route_add_invalid">Enter only an IP address or host name, with a port if needed</string>
+    <string name="route_added">Saved under %1$s</string>
+    <string name="route_save">Save</string>
+    <string name="route_hint_home">Like 192.168.1.20</string>
+    <string name="route_hint_tailscale">Like 100.101.102.103</string>
+    <string name="route_hint_internet">Like 203.0.113.5 or pc.example.com</string>
+    <string name="route_remove_address">Remove address</string>
+    <string name="route_remove_title">Tap an address to remove it</string>
+    <string name="route_remove_item">%1$s: %2$s</string>
+    <string name="route_pair_refused">%1$s did not accept the saved pairing on this connection. Try another connection first. Pair again only if you removed this device on the PC.</string>
+    <string name="route_pair_again">Pair again</string>
+    <string name="route_change">Change connection</string>
 
     <!-- Network test strings -->
     <string name="nettest_title_waiting">Testing Network Connection</string>
@@ -305,4 +336,9 @@
     <string name="analogscroll_left">Left analog stick</string>
     <string name="title_checkbox_show_floating_keys">Show floating keys button</string>
     <string name="summary_checkbox_show_floating_keys">Show a movable button while streaming that opens a panel with a typing field, modifier keys, function keys and key combos</string>
+    <string name="title_checkbox_clipboard_sync">Share the clipboard with the PC</string>
+    <string name="summary_checkbox_clipboard_sync">While streaming, text you copy on this device can be pasted on the PC, and text you copy on the PC can be pasted here. Needs an Apollo host.</string>
+    <string name="clipboard_permission_missing">Clipboard sharing is blocked. Allow Clipboard Set and Clipboard Read for this device in Apollo\'s web page.</string>
+    <string name="clipboard_private_skipped">The PC marked that copy as private, so it was not sent to this device.</string>
+    <string name="clipboard_too_large">That copy is too large to share with the other device (the limit is 256 KB).</string>
 </resources>

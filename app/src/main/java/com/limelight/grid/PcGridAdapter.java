@@ -11,14 +11,22 @@ import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.ui.RoutePicker;
 
 import java.util.Collections;
 import java.util.Comparator;
 
 public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
+    public interface RouteClickListener {
+        void onRouteClick(PcView.ComputerObject computer);
+        void onSwitchToAutoClick(PcView.ComputerObject computer);
+    }
 
-    public PcGridAdapter(Context context, PreferenceConfiguration prefs) {
+    private final RouteClickListener routeClickListener;
+
+    public PcGridAdapter(Context context, PreferenceConfiguration prefs, RouteClickListener routeClickListener) {
         super(context, getLayoutIdForPreferences(prefs));
+        this.routeClickListener = routeClickListener;
     }
 
     private static int getLayoutIdForPreferences(PreferenceConfiguration prefs) {
@@ -51,37 +59,37 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
     @Override
     public void populateView(View parentView, ImageView imgView, ProgressBar prgView, TextView txtView, ImageView overlayView, PcView.ComputerObject obj) {
         imgView.setImageResource(R.drawable.ic_computer);
-        if (obj.details.state == ComputerDetails.State.ONLINE) {
+        if (obj.shownDetails.state == ComputerDetails.State.ONLINE) {
             imgView.setAlpha(1.0f);
         }
         else {
             imgView.setAlpha(0.4f);
         }
 
-        if (obj.details.state == ComputerDetails.State.UNKNOWN) {
+        if (obj.shownDetails.state == ComputerDetails.State.UNKNOWN) {
             prgView.setVisibility(View.VISIBLE);
         }
         else {
             prgView.setVisibility(View.INVISIBLE);
         }
 
-        txtView.setText(obj.details.name);
-        if (obj.details.state == ComputerDetails.State.ONLINE) {
+        txtView.setText(obj.shownDetails.name);
+        if (obj.shownDetails.state == ComputerDetails.State.ONLINE) {
             txtView.setAlpha(1.0f);
         }
         else {
             txtView.setAlpha(0.4f);
         }
 
-        if (obj.details.state == ComputerDetails.State.OFFLINE) {
+        if (obj.shownDetails.state == ComputerDetails.State.OFFLINE) {
             overlayView.setImageResource(R.drawable.ic_pc_offline);
             overlayView.setAlpha(0.4f);
             overlayView.setVisibility(View.VISIBLE);
         }
         // We must check if the status is exactly online and unpaired
         // to avoid colliding with the loading spinner when status is unknown
-        else if (obj.details.state == ComputerDetails.State.ONLINE &&
-                obj.details.pairState == PairingManager.PairState.NOT_PAIRED) {
+        else if (obj.shownDetails.state == ComputerDetails.State.ONLINE &&
+                obj.shownDetails.pairState == PairingManager.PairState.NOT_PAIRED) {
             overlayView.setImageResource(R.drawable.ic_lock);
             overlayView.setAlpha(1.0f);
             overlayView.setVisibility(View.VISIBLE);
@@ -89,5 +97,44 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         else {
             overlayView.setVisibility(View.GONE);
         }
+
+        populateRoute(parentView, obj);
+    }
+
+    private void populateRoute(View parentView, final PcView.ComputerObject obj) {
+        String summary = RoutePicker.getSummary(context, obj.shownDetails);
+
+        TextView routeView = parentView.findViewById(R.id.grid_route);
+        routeView.setText(summary);
+        routeView.setContentDescription(context.getResources().getString(R.string.route_button_description, summary));
+        routeView.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                routeClickListener.onRouteClick(obj);
+            }
+        });
+
+        View autoView = parentView.findViewById(R.id.grid_route_auto);
+        if (RoutePicker.isPinnedRouteOffline(obj.shownDetails)) {
+            autoView.setVisibility(View.VISIBLE);
+        }
+        else {
+            autoView.setVisibility(isAnyPinnedRouteOffline() ? View.INVISIBLE : View.GONE);
+        }
+        autoView.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                routeClickListener.onSwitchToAutoClick(obj);
+            }
+        });
+    }
+
+    private boolean isAnyPinnedRouteOffline() {
+        for (PcView.ComputerObject computer : itemList) {
+            if (RoutePicker.isPinnedRouteOffline(computer.shownDetails)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -41,6 +41,8 @@ static jmethodID BridgeClSetControllerLEDMethod;
 static jbyteArray DecodedFrameBuffer;
 static jshortArray DecodedAudioBuffer;
 
+void BridgeClLogMessage(const char* format, ...);
+
 void DetachThread(void* context) {
     (*JVM)->DetachCurrentThread(JVM);
 }
@@ -80,6 +82,7 @@ JNIEnv* GetThreadEnv(void) {
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     (*env)->GetJavaVM(env, &JVM);
+    LiSetLoggingCallback(BridgeClLogMessage);
     GlobalBridgeClass = (*env)->NewGlobalRef(env, (*env)->FindClass(env, "com/limelight/nvstream/jni/MoonBridge"));
     BridgeDrSetupMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrSetup", "(IIII)I");
     BridgeDrStartMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrStart", "()V");
@@ -419,7 +422,6 @@ static CONNECTION_LISTENER_CALLBACKS BridgeConnListenerCallbacks = {
         .stageFailed = BridgeClStageFailed,
         .connectionStarted = BridgeClConnectionStarted,
         .connectionTerminated = BridgeClConnectionTerminated,
-        .logMessage = BridgeClLogMessage,
         .rumble = BridgeClRumble,
         .connectionStatusUpdate = BridgeClConnectionStatusUpdate,
         .setHdrMode = BridgeClSetHdrMode,

@@ -11,6 +11,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -30,6 +31,11 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         void onCloseRequested();
     }
 
+    private static final String PREF_RAW_KEYBOARD = "raw_keyboard";
+    private static final String PREF_UNICODE_CHARS = "unicode_chars";
+    private static final String PREF_SHIFT_ENTER = "shift_enter";
+    private static final long REPEAT_START_MS = 100;
+
     private static final String PREF_CUSTOM_COMBOS = "custom_combos";
 
     private static final String[] PRESET_COMBOS = {
@@ -46,6 +52,13 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     private final KeyButton modeButton;
     private final KeyButton sendButton;
     private final KeyButton enterAfterButton;
+    private final KeyButton rawButton;
+    private final KeyButton charsButton;
+    private final KeyButton newlineButton;
+    private final KeySender.Scheduler scheduler;
+    private final List<RepeatGesture> repeatGestures = new ArrayList<>();
+    private boolean unicodeChars;
+    private boolean shiftEnter;
     private final LinearLayout comboRow;
     private final List<KeyButton> modifierButtons = new ArrayList<>();
     private final List<Integer> modifierBits = new ArrayList<>();
@@ -54,9 +67,11 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     private final MaxHeightScrollView scroll;
     private boolean enterAfterSend = true;
 
-    public KeysPanelView(Context context, KeySender sender, SharedPreferences prefs, Callbacks callbacks) {
+    public KeysPanelView(Context context, KeySender sender, KeySender.Scheduler scheduler,
+                         SharedPreferences prefs, Callbacks callbacks) {
         super(context);
         this.sender = sender;
+        this.scheduler = scheduler;
         this.prefs = prefs;
         this.callbacks = callbacks;
         this.density = context.getResources().getDisplayMetrics().density;
@@ -86,6 +101,8 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         releaseAll.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                cancelRepeats();
+                input.forgetSentText();
                 KeysPanelView.this.sender.releaseAll();
             }
         });
@@ -151,6 +168,26 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         });
         typingRow.addView(modeButton);
 
+        KeyButton pasteButton = new KeyButton(context, "Paste");
+        pasteButton.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!input.pasteFromClipboard()) {
+                    Toast.makeText(getContext(), "No text to paste", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        pasteButton.setOnLongClickListener(new OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                if (!input.pasteFromClipboard(true)) {
+                    Toast.makeText(getContext(), "No text to paste", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
+        });
+        typingRow.addView(pasteButton);
+
         enterAfterButton = new KeyButton(context, "↵ after");
         enterAfterButton.setOnClickListener(new OnClickListener() {
             @Override
@@ -166,6 +203,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
             @Override
             public void onClick(View v) {
                 if (input.isLive()) {
+                    input.forgetSentText();
                     KeysPanelView.this.sender.tap(KeyCodes.ENTER, 0);
                 } else {
                     sendBuffer();
@@ -214,6 +252,44 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         content.addView(wrapRow(comboRow));
         rebuildCombos();
 
+        LinearLayout optionRow = newRow();
+        unicodeChars = prefs.getBoolean(PREF_UNICODE_CHARS, false);
+        shiftEnter = prefs.getBoolean(PREF_SHIFT_ENTER, false);
+        input.setRaw(prefs.getBoolean(PREF_RAW_KEYBOARD, false));
+        rawButton = new KeyButton(context, "");
+        rawButton.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean raw = !input.isRaw();
+                KeysPanelView.this.prefs.edit().putBoolean(PREF_RAW_KEYBOARD, raw).apply();
+                input.setRaw(raw);
+                refreshOptions();
+            }
+        });
+        optionRow.addView(rawButton);
+        charsButton = new KeyButton(context, "");
+        charsButton.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                unicodeChars = !unicodeChars;
+                KeysPanelView.this.prefs.edit().putBoolean(PREF_UNICODE_CHARS, unicodeChars).apply();
+                refreshOptions();
+            }
+        });
+        optionRow.addView(charsButton);
+        newlineButton = new KeyButton(context, "");
+        newlineButton.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                shiftEnter = !shiftEnter;
+                KeysPanelView.this.prefs.edit().putBoolean(PREF_SHIFT_ENTER, shiftEnter).apply();
+                refreshOptions();
+            }
+        });
+        optionRow.addView(newlineButton);
+        content.addView(wrapRow(optionRow));
+        refreshOptions();
+
         scroll = new MaxHeightScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -242,6 +318,34 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
 
     boolean isInputFocused() {
         return input.isFocused();
+    }
+
+    void forgetSentText() {
+        input.forgetSentText();
+    }
+
+    void onClosed() {
+        cancelRepeats();
+        if (input.isLive()) {
+            input.forgetSentText();
+            input.setText("");
+        } else {
+            input.keepDraft();
+        }
+    }
+
+    private void cancelRepeats() {
+        for (RepeatGesture gesture : repeatGestures) {
+            gesture.cancel();
+        }
+    }
+
+    private void refreshOptions() {
+        sender.setUnicodeChars(unicodeChars);
+        sender.setShiftEnterNewline(shiftEnter);
+        rawButton.setText(input.isRaw() ? "Keyboard: raw" : "Keyboard: text");
+        charsButton.setText(unicodeChars ? "Letters: text" : "Letters: keys");
+        newlineButton.setText(shiftEnter ? "New line: Shift+Enter" : "New line: Enter");
     }
 
     private LinearLayout newRow() {
@@ -277,7 +381,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     private void sendBuffer() {
         CharSequence text = input.getText();
         if (text != null && text.length() > 0) {
-            sender.typeText(text);
+            sender.paste(text);
         }
         if (enterAfterSend) {
             sender.tap(KeyCodes.ENTER, 0);
@@ -290,12 +394,14 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         b.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                forgetSentTextFor(bit);
                 sender.modifierTap(bit);
             }
         });
         b.setOnLongClickListener(new OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
+                forgetSentTextFor(bit);
                 sender.modifierLongPress(bit);
                 return true;
             }
@@ -305,11 +411,18 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         modifierBits.add(bit);
     }
 
+    private void forgetSentTextFor(int modifierBit) {
+        if (modifierBit != KeyboardPacket.MODIFIER_SHIFT) {
+            input.forgetSentText();
+        }
+    }
+
     private void addHold(LinearLayout row, String label, final int vk) {
         final KeyButton b = new KeyButton(getContext(), label);
         b.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                input.forgetSentText();
                 if (sender.isHeld(vk)) {
                     sender.holdToggle(vk);
                 } else {
@@ -320,6 +433,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         b.setOnLongClickListener(new OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
+                input.forgetSentText();
                 sender.holdToggle(vk);
                 return true;
             }
@@ -330,20 +444,45 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     }
 
     private void addRepeat(LinearLayout row, String label, final int vk) {
-        KeyButton b = new KeyButton(getContext(), label);
+        final KeyButton b = new KeyButton(getContext(), label);
+        final RepeatGesture gesture = new RepeatGesture(scheduler, new RepeatGesture.Target() {
+            @Override
+            public void begin() {
+                b.getParent().requestDisallowInterceptTouchEvent(true);
+                input.forgetSentText();
+                sender.repeatBegin(vk);
+            }
+
+            @Override
+            public void end() {
+                sender.repeatEnd();
+            }
+
+            @Override
+            public void tap() {
+                input.forgetSentText();
+                sender.tap(vk, 0);
+            }
+        }, ViewConfiguration.get(getContext()).getScaledTouchSlop(), REPEAT_START_MS);
+        repeatGestures.add(gesture);
         b.setOnTouchListener(new OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        v.getParent().requestDisallowInterceptTouchEvent(true);
                         v.setPressed(true);
-                        sender.repeatBegin(vk);
+                        gesture.down(event.getRawX(), event.getRawY());
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        gesture.move(event.getRawX(), event.getRawY());
                         return true;
                     case MotionEvent.ACTION_UP:
+                        v.setPressed(false);
+                        gesture.up();
+                        return true;
                     case MotionEvent.ACTION_CANCEL:
                         v.setPressed(false);
-                        sender.repeatEnd();
+                        gesture.cancel();
                         return true;
                     default:
                         return true;
@@ -401,6 +540,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         b.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                input.forgetSentText();
                 sender.combo(vks);
             }
         });

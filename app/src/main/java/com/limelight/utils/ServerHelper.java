@@ -27,10 +27,11 @@ public class ServerHelper {
     public static final String CONNECTION_TEST_SERVER = "android.conntest.moonlight-stream.org";
 
     public static ComputerDetails.AddressTuple getCurrentAddressFromComputer(ComputerDetails computer) throws IOException {
-        if (computer.activeAddress == null) {
+        ComputerDetails.AddressTuple activeAddress = computer.activeAddress;
+        if (activeAddress == null) {
             throw new IOException("No active address for "+computer.name);
         }
-        return computer.activeAddress;
+        return activeAddress;
     }
 
     public static Intent createPcShortcutIntent(Activity parent, ComputerDetails computer) {

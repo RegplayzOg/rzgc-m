@@ -3,6 +3,7 @@ package com.limelight;
 
 import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.audio.AndroidAudioRenderer;
+import com.limelight.binding.clipboard.AndroidClipboard;
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.binding.input.capture.InputCaptureManager;
@@ -26,6 +27,7 @@ import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.input.ControllerPacket;
 import com.limelight.nvstream.input.KeyboardPacket;
 import com.limelight.nvstream.input.MouseButtonPacket;
+import com.limelight.nvstream.clipboard.ClipboardSync;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -87,7 +89,9 @@ import java.lang.reflect.Method;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 
 public class Game extends Activity implements SurfaceHolder.Callback,
@@ -140,6 +144,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private int specialKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private StreamView streamView;
     private FloatingKeysController floatingKeys;
+    private AndroidClipboard clipboard;
+    private static final Set<String> clipboardNoticeHosts = new HashSet<>();
     private long lastAbsTouchUpTime = 0;
     private long lastAbsTouchDownTime = 0;
     private float lastAbsTouchUpX, lastAbsTouchUpY;
@@ -252,17 +258,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 @Override
-                public void sendKey(short keyMap, byte direction, byte modifiers) {
-                    if (connected && conn != null) {
-                        conn.sendKeyboardInput(keyMap, direction, modifiers, (byte) 0);
-                    }
+                public int sendKey(short keyMap, byte direction, byte modifiers) {
+                    return conn != null ? conn.offerKeyboardInput(keyMap, direction, modifiers) : 0;
                 }
 
                 @Override
-                public void sendText(String text) {
-                    if (connected && conn != null) {
-                        conn.sendUtf8Text(text);
-                    }
+                public int sendText(String text) {
+                    return conn != null ? conn.offerUtf8Text(text) : 0;
                 }
             });
         }
@@ -512,6 +514,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert);
+        if (prefConfig.clipboardSync) {
+            enableClipboardSync();
+        }
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
 
@@ -617,6 +622,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             if (isInPictureInPictureMode()) {
                 isHidingOverlays = true;
 
+                if (floatingKeys != null) {
+                    floatingKeys.setHidden(true);
+                }
+
                 if (virtualController != null) {
                     virtualController.hide();
                 }
@@ -634,6 +643,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 isHidingOverlays = false;
 
                 // Restore overlays to previous state when leaving PiP
+
+                if (floatingKeys != null) {
+                    floatingKeys.setHidden(false);
+                }
 
                 if (virtualController != null) {
                     virtualController.show();
@@ -775,6 +788,67 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // With Android native pointer capture, capture is lost when focus is lost,
         // so it must be requested again when focus is regained.
         inputCaptureProvider.onWindowFocusChanged(hasFocus);
+
+        if (clipboard != null) {
+            clipboard.onFocusChanged(hasFocus);
+        }
+        if (conn != null && !hasFocus) {
+            conn.focusLost();
+        }
+    }
+
+    private void enableClipboardSync() {
+        final String hostId = getIntent().getStringExtra(EXTRA_PC_UUID);
+        clipboard = new AndroidClipboard(this, hostId);
+        conn.enableClipboardSync(clipboard, new ClipboardSync.Listener() {
+            @Override
+            public void onClipboardPermissionMissing() {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (clipboardNoticeHosts.add(hostId)) {
+                            showClipboardNotice(R.string.clipboard_permission_missing);
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onPrivateClipSkipped() {
+                displayClipboardNotice(R.string.clipboard_private_skipped);
+            }
+
+            @Override
+            public void onClipTooLarge() {
+                displayClipboardNotice(R.string.clipboard_too_large);
+            }
+        });
+        if (floatingKeys != null) {
+            floatingKeys.setClipboardPaster(new KeySender.ClipboardPaster() {
+                @Override
+                public boolean setHostClipboard(String text) {
+                    return conn.setHostClipboard(text);
+                }
+
+                @Override
+                public void cancel() {
+                    conn.cancelHostClipboard();
+                }
+            });
+        }
+    }
+
+    private void displayClipboardNotice(final int message) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                showClipboardNotice(message);
+            }
+        });
+    }
+
+    private void showClipboardNotice(int message) {
+        Toast.makeText(this, getResources().getString(message), Toast.LENGTH_LONG).show();
     }
 
     private boolean isRefreshRateEqualMatch(float refreshRate) {
@@ -1082,6 +1156,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             unbindService(usbDriverServiceConnection);
         }
 
+        if (clipboard != null) {
+            clipboard.stop();
+        }
+
         // Destroy the capture provider
         inputCaptureProvider.destroy();
     }
@@ -1098,6 +1176,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     protected void onPause() {
         if (floatingKeys != null) {
             floatingKeys.onPause();
+        }
+        if (conn != null) {
+            conn.pullClipboard();
         }
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
@@ -2172,6 +2253,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public boolean onGenericMotionEvent(MotionEvent event) {
         return handleMotionEvent(null, event) || super.onGenericMotionEvent(event);
+    }
+
+    @Override
+    public boolean onTrackballEvent(MotionEvent event) {
+        return handleMotionEvent(streamView, event) || super.onTrackballEvent(event);
 
     }
 
@@ -2267,6 +2353,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             if (floatingKeys != null) {
                 floatingKeys.onDisconnected();
             }
+            if (clipboard != null) {
+                clipboard.stop();
+            }
             connecting = connected = false;
             updatePipAutoEnter();
 
@@ -2330,6 +2419,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionTerminated(final int errorCode) {
+        conn.connectionLost();
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
@@ -2457,6 +2548,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 if (floatingKeys != null) {
                     floatingKeys.onConnected();
+                }
+                if (clipboard != null) {
+                    ClipboardSync sync = conn.startClipboardSync();
+                    if (sync != null) {
+                        clipboard.start(sync, hasWindowFocus());
+                    }
                 }
 
                 // Hide the mouse cursor now after a short delay.

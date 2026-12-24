@@ -373,8 +373,11 @@ public class NvHTTP {
 
         details.macAddress = getXmlString(serverInfo, "mac", false);
 
-        // FIXME: Do we want to use the current port?
-        details.localAddress = makeTuple(getXmlString(serverInfo, "LocalIP", false), baseUrlHttp.port());
+        String localIp = getXmlString(serverInfo, "LocalIP", false);
+        boolean forwarded = localIp != null && !localIp.equals(baseUrlHttp.host()) &&
+                AddressRoutes.classify(baseUrlHttp.host()) == AddressRoutes.Kind.INTERNET;
+        details.localAddress = makeTuple(localIp, forwarded ?
+                details.httpsPort + (DEFAULT_HTTP_PORT - DEFAULT_HTTPS_PORT) : baseUrlHttp.port());
 
         // This is missing on on recent GFE versions, but it's present on Sunshine
         details.externalPort = getExternalPort(serverInfo);
@@ -491,6 +494,27 @@ public class NvHTTP {
                 PairState.PAIRED : PairState.NOT_PAIRED;
     }
     
+    public long getPermissions(String serverInfo) throws IOException, XmlPullParserException {
+        if (getPairState(serverInfo) != PairState.PAIRED) {
+            return -1;
+        }
+        String str = getXmlString(serverInfo, "Permission", false);
+        if (str == null) {
+            return -1;
+        }
+        try {
+            return Long.parseLong(str.trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    public ClipboardHttp createClipboardClient() throws IOException {
+        return new ClipboardHttp(httpClientLongConnectTimeout.newBuilder()
+                .sslSocketFactory(new FreshTlsSocketFactory(keyManager, trustManager), trustManager)
+                .build(), getHttpsUrl(true));
+    }
+
     public long getMaxLumaPixelsH264(String serverInfo) throws XmlPullParserException, IOException {
         // MaxLumaPixelsH264 wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "MaxLumaPixelsH264", false);

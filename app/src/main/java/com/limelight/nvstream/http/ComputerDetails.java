@@ -66,6 +66,8 @@ public class ComputerDetails {
     public AddressTuple ipv6Address;
     public String macAddress;
     public X509Certificate serverCert;
+    public final AddressBook addresses = new AddressBook();
+    public volatile AddressRoutes.Choice routeChoice = AddressRoutes.Choice.AUTO;
 
     // Transient attributes
     public State state;
@@ -76,6 +78,7 @@ public class ComputerDetails {
     public int runningGameId;
     public String rawAppList;
     public boolean nvidiaServer;
+    private volatile int routeGeneration;
 
     public ComputerDetails() {
         // Use defaults
@@ -84,6 +87,7 @@ public class ComputerDetails {
 
     public ComputerDetails(ComputerDetails details) {
         // Copy details from the other computer
+        routeChoice = details.routeChoice;
         update(details);
     }
 
@@ -108,30 +112,76 @@ public class ComputerDetails {
         }
     }
 
-    public void update(ComputerDetails details) {
-        this.state = details.state;
+    public void collectAddresses() {
+        if (addresses.isEmpty()) {
+            addresses.add(localAddress, false, true);
+            addresses.add(remoteAddress, false, true);
+            addresses.add(ipv6Address, false, true);
+            addresses.add(manualAddress, true, false);
+        }
+    }
+
+    private AddressTuple reportedLocalAddress(ComputerDetails details) {
+        if (details.localAddress != null && details.getActiveRoute() == AddressRoutes.Kind.INTERNET &&
+                !details.localAddress.address.equals(details.activeAddress.address)) {
+            AddressTuple typed = addresses.findUserAddedHost(details.localAddress.address);
+            if (typed != null) {
+                return typed;
+            }
+        }
+        return details.localAddress;
+    }
+
+    private boolean isOnBetterRouteThan(ComputerDetails details) {
+        AddressRoutes.Kind current = getActiveRoute();
+        AddressRoutes.Kind offered = details.getActiveRoute();
+        return state == State.ONLINE && current != null && offered != null && current.compareTo(offered) < 0;
+    }
+
+    public synchronized void updateKeepingBetterRoute(ComputerDetails details) {
+        update(details, !isOnBetterRouteThan(details));
+    }
+
+    public synchronized void update(ComputerDetails details) {
+        update(details, true);
+    }
+
+    private void update(ComputerDetails details, boolean takeRoute) {
+        boolean usableRoute = takeRoute && (details.activeAddress == null ||
+                AddressRoutes.allows(routeChoice, details.activeAddress.address));
+
+        collectAddresses();
+        details.collectAddresses();
+
+        AddressTuple reportedAddress = reportedLocalAddress(details);
+        AddressBook report = new AddressBook();
+        for (AddressBook.Entry entry : details.addresses.entries()) {
+            boolean guessed = !entry.userAdded && entry.address.equals(details.localAddress);
+            report.add(guessed ? reportedAddress : entry.address, entry.userAdded, entry.learned);
+        }
+        addresses.merge(report.entries());
+
         this.name = details.name;
         this.uuid = details.uuid;
-        if (details.activeAddress != null) {
-            this.activeAddress = details.activeAddress;
+        if (details.localAddress != null &&
+                AddressRoutes.classify(details.localAddress.address) == AddressRoutes.Kind.HOME) {
+            this.localAddress = reportedAddress;
         }
-        // We can get IPv4 loopback addresses with GS IPv6 Forwarder
-        if (details.localAddress != null && !details.localAddress.address.startsWith("127.")) {
-            this.localAddress = details.localAddress;
-        }
-        if (details.remoteAddress != null) {
+        if (isStorable(details.remoteAddress)) {
             this.remoteAddress = details.remoteAddress;
         }
-        else if (this.remoteAddress != null && details.externalPort != 0) {
+        else if (this.remoteAddress != null && details.externalPort != 0 &&
+                this.remoteAddress.port != details.externalPort) {
             // If we have a remote address already (perhaps via STUN) but our updated details
             // don't have a new one (because GFE doesn't send one), propagate the external
             // port to the current remote address. We may have tried to guess it previously.
-            this.remoteAddress.port = details.externalPort;
+            this.remoteAddress = new AddressTuple(this.remoteAddress.address, details.externalPort);
+            addresses.learn(this.remoteAddress);
         }
-        if (details.manualAddress != null) {
+        if (isStorable(details.manualAddress)) {
             this.manualAddress = details.manualAddress;
         }
-        if (details.ipv6Address != null) {
+        if (isStorable(details.ipv6Address)) {
             this.ipv6Address = details.ipv6Address;
         }
         if (details.macAddress != null && !details.macAddress.equals("00:00:00:00:00:00")) {
@@ -141,11 +191,86 @@ public class ComputerDetails {
             this.serverCert = details.serverCert;
         }
         this.externalPort = details.externalPort;
-        this.httpsPort = details.httpsPort;
-        this.pairState = details.pairState;
-        this.runningGameId = details.runningGameId;
-        this.nvidiaServer = details.nvidiaServer;
-        this.rawAppList = details.rawAppList;
+        if (usableRoute) {
+            this.state = details.state;
+            if (details.activeAddress != null) {
+                this.activeAddress = details.activeAddress;
+            }
+            this.httpsPort = details.httpsPort;
+            this.pairState = details.pairState;
+            this.runningGameId = details.runningGameId;
+            this.nvidiaServer = details.nvidiaServer;
+            this.rawAppList = details.rawAppList;
+        }
+    }
+
+    private static boolean isStorable(AddressTuple address) {
+        return address != null && AddressRoutes.classify(address.address) != null;
+    }
+
+    public int getRouteGeneration() {
+        return routeGeneration;
+    }
+
+    public AddressRoutes.Kind getActiveRoute() {
+        AddressTuple address = activeAddress;
+        return address == null ? null : AddressRoutes.classify(address.address);
+    }
+
+    public synchronized boolean setRouteChoice(AddressRoutes.Choice choice) {
+        if (choice == routeChoice) {
+            return false;
+        }
+
+        routeChoice = choice;
+        dropActiveAddress();
+        return true;
+    }
+
+    public synchronized boolean addUserAddress(AddressTuple address) {
+        if (!isStorable(address)) {
+            return false;
+        }
+
+        collectAddresses();
+        addresses.add(address, true, false);
+        manualAddress = address;
+        return true;
+    }
+
+    public synchronized boolean removeAddress(AddressTuple address) {
+        collectAddresses();
+        if (!addresses.remove(address)) {
+            return false;
+        }
+
+        if (address.equals(localAddress)) {
+            localAddress = null;
+        }
+        if (address.equals(remoteAddress)) {
+            remoteAddress = null;
+        }
+        if (address.equals(manualAddress)) {
+            manualAddress = null;
+        }
+        if (address.equals(ipv6Address)) {
+            ipv6Address = null;
+        }
+
+        if (address.equals(activeAddress)) {
+            dropActiveAddress();
+        }
+        else {
+            routeGeneration++;
+        }
+        return true;
+    }
+
+    private void dropActiveAddress() {
+        routeGeneration++;
+        activeAddress = null;
+        httpsPort = 0;
+        state = State.UNKNOWN;
     }
 
     @Override
@@ -154,6 +279,7 @@ public class ComputerDetails {
         str.append("Name: ").append(name).append("\n");
         str.append("State: ").append(state).append("\n");
         str.append("Active Address: ").append(activeAddress).append("\n");
+        str.append("Route: ").append(routeChoice).append("\n");
         str.append("UUID: ").append(uuid).append("\n");
         str.append("Local Address: ").append(localAddress).append("\n");
         str.append("Remote Address: ").append(remoteAddress).append("\n");

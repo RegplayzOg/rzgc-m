@@ -31,6 +31,9 @@ public class AbsoluteTouchContext implements TouchContext {
             if (confirmedTap) {
                 conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
             }
+            else {
+                updatePosition(lastTouchDownX, lastTouchDownY);
+            }
             conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT);
         }
     };
@@ -38,8 +41,7 @@ public class AbsoluteTouchContext implements TouchContext {
     private final Runnable tapDownRunnable = new Runnable() {
         @Override
         public void run() {
-            // Start our tap
-            tapConfirmed();
+            positionCursor();
         }
     };
 
@@ -48,9 +50,12 @@ public class AbsoluteTouchContext implements TouchContext {
     private final View targetView;
     private final Handler handler;
 
+    private boolean leftButtonUpPending;
+
     private final Runnable leftButtonUpRunnable = new Runnable() {
         @Override
         public void run() {
+            leftButtonUpPending = false;
             conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
         }
     };
@@ -145,6 +150,7 @@ public class AbsoluteTouchContext implements TouchContext {
                 // Release the left mouse button in 100ms to allow for apps that use polling
                 // to detect mouse button presses.
                 handler.removeCallbacks(leftButtonUpRunnable);
+                leftButtonUpPending = true;
                 handler.postDelayed(leftButtonUpRunnable, 100);
             }
         }
@@ -179,14 +185,26 @@ public class AbsoluteTouchContext implements TouchContext {
 
         confirmedTap = true;
         cancelTapDownTimer();
+        releasePendingLeftButton();
 
         // Left button down at original position
+        positionCursor();
+        conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_LEFT);
+    }
+
+    private void releasePendingLeftButton() {
+        if (leftButtonUpPending) {
+            handler.removeCallbacks(leftButtonUpRunnable);
+            leftButtonUpRunnable.run();
+        }
+    }
+
+    private void positionCursor() {
         if (lastTouchDownTime - lastTouchUpTime > DOUBLE_TAP_TIME_THRESHOLD ||
                 distanceExceeds(lastTouchDownX - lastTouchUpX, lastTouchDownY - lastTouchUpY, DOUBLE_TAP_DISTANCE_THRESHOLD)) {
             // Don't reposition for finger down events within the deadzone. This makes double-clicking easier.
             updatePosition(lastTouchDownX, lastTouchDownY);
         }
-        conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_LEFT);
     }
 
     @Override
@@ -204,6 +222,7 @@ public class AbsoluteTouchContext implements TouchContext {
 
             // Ignore motion within the deadzone period after touch down
             if (confirmedTap || distanceExceeds(eventX - lastTouchDownX, eventY - lastTouchDownY, TOUCH_DOWN_DEAD_ZONE_DISTANCE_THRESHOLD)) {
+                cancelLongPressTimer();
                 tapConfirmed();
                 updatePosition(eventX, eventY);
             }

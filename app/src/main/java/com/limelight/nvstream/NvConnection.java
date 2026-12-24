@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.nio.ByteBuffer;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -31,12 +32,17 @@ import org.xmlpull.v1.XmlPullParserException;
 import com.limelight.LimeLog;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
+import com.limelight.nvstream.clipboard.Clock;
+import com.limelight.nvstream.clipboard.ClipboardSync;
+import com.limelight.nvstream.clipboard.PasteGate;
+import com.limelight.nvstream.clipboard.WorkerClock;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostHttpResponseException;
 import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
+import com.limelight.nvstream.input.KeyboardPacket;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 
@@ -48,6 +54,28 @@ public class NvConnection {
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
     private final Context appContext;
+    private final Clock gateClock = new WorkerClock("PasteGate");
+    private final PasteGate pasteGate = new PasteGate(new PasteGate.Sink() {
+        @Override
+        public int sendKey(short keyMap, byte direction, byte modifiers, byte flags) {
+            return MoonBridge.sendKeyboardInput(keyMap, direction, modifiers, flags);
+        }
+
+        @Override
+        public int sendText(String text) {
+            return MoonBridge.sendUtf8Text(text.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public int sendMouseButton(byte direction, byte button) {
+            return MoonBridge.sendMouseButton(direction, button);
+        }
+    }, gateClock);
+    private ClipboardSync.LocalClipboard localClipboard;
+    private ClipboardSync.Listener clipboardListener;
+    private volatile ClipboardSync clipboardSync;
+    private volatile boolean stopped;
+    private volatile boolean terminated;
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
@@ -86,9 +114,64 @@ public class NvConnection {
         return new SecureRandom().nextInt();
     }
 
+    public void enableClipboardSync(ClipboardSync.LocalClipboard localClipboard, ClipboardSync.Listener listener) {
+        this.localClipboard = localClipboard;
+        this.clipboardListener = listener;
+    }
+
+    public ClipboardSync startClipboardSync() {
+        ClipboardSync sync = clipboardSync;
+        if (sync == null || stopped) {
+            return null;
+        }
+        pasteGate.attach(sync);
+        sync.start();
+        return sync;
+    }
+
+    public boolean setHostClipboard(String text) {
+        ClipboardSync sync = clipboardSync;
+        return sync != null && sync.paste(text);
+    }
+
+    public void cancelHostClipboard() {
+        ClipboardSync sync = clipboardSync;
+        if (sync != null) {
+            sync.cancelPaste();
+        }
+    }
+
+    public void pullClipboard() {
+        ClipboardSync sync = clipboardSync;
+        if (sync != null) {
+            sync.pullNow();
+        }
+    }
+
+    public void focusLost() {
+        pasteGate.flush();
+        pullClipboard();
+    }
+
+    public void connectionLost() {
+        terminated = true;
+    }
+
     public void stop() {
+        stopped = true;
+
         // Interrupt any pending connection. This is thread-safe.
         MoonBridge.interruptConnection();
+
+        ClipboardSync sync = clipboardSync;
+        if (sync != null) {
+            if (!terminated) {
+                sync.finalPull(300);
+            }
+            sync.stop();
+        }
+        pasteGate.close();
+        gateClock.shutdown();
 
         // Moonlight-core is not thread-safe with respect to connection start and stop, so
         // we must not invoke that functionality in parallel.
@@ -240,6 +323,12 @@ public class NvConnection {
         if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
             context.connListener.displayMessage("Device not paired with computer");
             return false;
+        }
+
+        context.permissions = h.getPermissions(serverInfo);
+        if (localClipboard != null && context.permissions != -1) {
+            clipboardSync = new ClipboardSync(h.createClipboardClient(), localClipboard, clipboardListener,
+                    pasteGate, new WorkerClock("ClipboardSync"), context.permissions);
         }
 
         context.serverCodecModeSupport = (int)h.getServerCodecModeSupport(serverInfo);
@@ -474,14 +563,16 @@ public class NvConnection {
     public void sendMouseButtonDown(final byte mouseButton)
     {
         if (!isMonkey) {
-            MoonBridge.sendMouseButton(MouseButtonPacket.PRESS_EVENT, mouseButton);
+            pasteGate.flush();
+            pasteGate.mouseButton(MouseButtonPacket.PRESS_EVENT, mouseButton);
         }
     }
     
     public void sendMouseButtonUp(final byte mouseButton)
     {
         if (!isMonkey) {
-            MoonBridge.sendMouseButton(MouseButtonPacket.RELEASE_EVENT, mouseButton);
+            pasteGate.mouseButton(MouseButtonPacket.RELEASE_EVENT, mouseButton);
+            pointerReleased();
         }
     }
     
@@ -497,10 +588,39 @@ public class NvConnection {
         }
     }
 
-    public void sendKeyboardInput(final short keyMap, final byte keyDirection, final byte modifier, final byte flags) {
-        if (!isMonkey) {
-            MoonBridge.sendKeyboardInput(keyMap, keyDirection, modifier, flags);
+    private void pointerReleased() {
+        ClipboardSync sync = clipboardSync;
+        if (sync != null) {
+            sync.mouseReleased();
         }
+    }
+
+    private void touchChanged(byte eventType) {
+        if (eventType == MoonBridge.LI_TOUCH_EVENT_DOWN) {
+            pasteGate.flush();
+        } else if (eventType == MoonBridge.LI_TOUCH_EVENT_UP) {
+            pointerReleased();
+        }
+    }
+
+    public void sendKeyboardInput(final short keyMap, final byte keyDirection, final byte modifier, final byte flags) {
+        sendKey(keyMap, keyDirection, modifier, flags, false);
+    }
+
+    public int offerKeyboardInput(short keyMap, byte keyDirection, byte modifier) {
+        return sendKey(keyMap, keyDirection, modifier, (byte) 0, true);
+    }
+
+    private int sendKey(short keyMap, byte keyDirection, byte modifier, byte flags, boolean retries) {
+        if (isMonkey) {
+            return 0;
+        }
+        int result = pasteGate.key(keyMap, keyDirection, modifier, flags, retries);
+        ClipboardSync sync = clipboardSync;
+        if (sync != null && PasteGate.isCopy(keyMap, keyDirection, modifier)) {
+            sync.copyKeySent();
+        }
+        return result;
     }
     
     public void sendMouseScroll(final byte scrollClicks) {
@@ -530,6 +650,7 @@ public class NvConnection {
     public int sendTouchEvent(byte eventType, int pointerId, float x, float y, float pressureOrDistance,
                               float contactAreaMajor, float contactAreaMinor, short rotation) {
         if (!isMonkey) {
+            touchChanged(eventType);
             return MoonBridge.sendTouchEvent(eventType, pointerId, x, y, pressureOrDistance,
                     contactAreaMajor, contactAreaMinor, rotation);
         }
@@ -542,6 +663,7 @@ public class NvConnection {
                             float pressureOrDistance, float contactAreaMajor, float contactAreaMinor,
                             short rotation, byte tilt) {
         if (!isMonkey) {
+            touchChanged(eventType);
             return MoonBridge.sendPenEvent(eventType, toolType, penButtons, x, y, pressureOrDistance,
                     contactAreaMajor, contactAreaMinor, rotation, tilt);
         }
@@ -581,8 +703,12 @@ public class NvConnection {
 
     public void sendUtf8Text(final String text) {
         if (!isMonkey) {
-            MoonBridge.sendUtf8Text(text);
+            pasteGate.text(text, false);
         }
+    }
+
+    public int offerUtf8Text(String text) {
+        return isMonkey ? 0 : pasteGate.text(text, true);
     }
 
     public static String findExternalAddressForMdns(String stunHostname, int stunPort) {

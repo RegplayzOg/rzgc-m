@@ -6,7 +6,7 @@ import java.io.StringReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -17,6 +17,8 @@ import com.limelight.LimeLog;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.discovery.DiscoveryService;
 import com.limelight.nvstream.NvConnection;
+import com.limelight.nvstream.http.AddressBook;
+import com.limelight.nvstream.http.AddressRoutes;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
@@ -56,6 +58,7 @@ public class ComputerManagerService extends Service {
 
     private ComputerDatabaseManager dbManager;
     private final AtomicInteger dbRefCount = new AtomicInteger(0);
+    private final Object dbLock = new Object();
 
     private IdentityManager idManager;
     private final LinkedList<PollingTuple> pollingTuples = new LinkedList<>();
@@ -97,16 +100,28 @@ public class ComputerManagerService extends Service {
 
         activePolls.incrementAndGet();
 
+        final int routeGeneration = details.getRouteGeneration();
+
         // Poll the machine
         try {
-            if (!pollComputer(details)) {
-                if (!newPc && offlineCount < pollTriesBeforeOffline) {
-                    // Return without calling the listener
+            boolean polled = pollComputer(details);
+
+            synchronized (details) {
+                if (routeGeneration != details.getRouteGeneration()) {
                     releaseLocalDatabaseReference();
                     return false;
                 }
 
-                details.state = ComputerDetails.State.OFFLINE;
+                if (!polled) {
+                    if (!newPc && offlineCount < pollTriesBeforeOffline &&
+                            !details.addresses.candidates(details.routeChoice).isEmpty()) {
+                        // Return without calling the listener
+                        releaseLocalDatabaseReference();
+                        return false;
+                    }
+
+                    details.state = ComputerDetails.State.OFFLINE;
+                }
             }
         } catch (InterruptedException e) {
             releaseLocalDatabaseReference();
@@ -117,25 +132,29 @@ public class ComputerManagerService extends Service {
 
         // If it's online, update our persistent state
         if (details.state == ComputerDetails.State.ONLINE) {
-            ComputerDetails existingComputer = dbManager.getComputerByUUID(details.uuid);
+            ComputerDetails existingComputer;
+            synchronized (dbLock) {
+                existingComputer = dbManager.getComputerByUUID(details.uuid);
 
-            // Check if it's in the database because it could have been
-            // removed after this was issued
-            if (!newPc && existingComputer == null) {
-                // It's gone
-                releaseLocalDatabaseReference();
-                return false;
+                // Check if it's in the database because it could have been
+                // removed after this was issued
+                if (!newPc && existingComputer == null) {
+                    // It's gone
+                    releaseLocalDatabaseReference();
+                    return false;
+                }
+
+                // If we already have an entry for this computer in the DB, we must
+                // combine the existing data with this new data (which may be partially available
+                // due to detecting the PC via mDNS) without the saved external address. If we
+                // write to the DB without doing this first, we can overwrite our existing data.
+                if (existingComputer != null) {
+                    existingComputer.update(details);
+                    dbManager.updateComputer(existingComputer);
+                }
             }
 
-            // If we already have an entry for this computer in the DB, we must
-            // combine the existing data with this new data (which may be partially available
-            // due to detecting the PC via mDNS) without the saved external address. If we
-            // write to the DB without doing this first, we can overwrite our existing data.
-            if (existingComputer != null) {
-                existingComputer.update(details);
-                dbManager.updateComputer(existingComputer);
-            }
-            else {
+            if (existingComputer == null) {
                 try {
                     // If the active address is a site-local address (RFC 1918),
                     // then use STUN to populate the external address field if
@@ -144,16 +163,20 @@ public class ComputerManagerService extends Service {
                         InetAddress addr = InetAddress.getByName(details.activeAddress.address);
                         if (addr.isSiteLocalAddress()) {
                             populateExternalAddress(details);
+                            details.addresses.learn(details.remoteAddress);
                         }
                     }
                 } catch (UnknownHostException ignored) {}
 
-                dbManager.updateComputer(details);
+                synchronized (dbLock) {
+                    dbManager.updateComputer(details);
+                }
             }
         }
 
         // Don't call the listener if this is a failed lookup of a new PC
-        if ((!newPc || details.state == ComputerDetails.State.ONLINE) && listener != null) {
+        if ((!newPc || (details.state == ComputerDetails.State.ONLINE && binder.getComputer(details.uuid) == null)) &&
+                listener != null) {
             listener.notifyComputerUpdated(details);
         }
 
@@ -204,6 +227,7 @@ public class ComputerManagerService extends Service {
             // Start mDNS autodiscovery too
             discoveryBinder.startDiscovery(MDNS_QUERY_PERIOD_MS);
 
+            List<ComputerDetails> known = new ArrayList<>();
             synchronized (pollingTuples) {
                 for (PollingTuple tuple : pollingTuples) {
                     // Enforce the poll data TTL
@@ -212,8 +236,7 @@ public class ComputerManagerService extends Service {
                         tuple.computer.state = ComputerDetails.State.UNKNOWN;
                     }
 
-                    // Report this computer initially
-                    listener.notifyComputerUpdated(tuple.computer);
+                    known.add(tuple.computer);
 
                     // This polling thread might already be there
                     if (tuple.thread == null) {
@@ -221,6 +244,11 @@ public class ComputerManagerService extends Service {
                         tuple.thread.start();
                     }
                 }
+            }
+
+            // Report each computer initially
+            for (ComputerDetails computer : known) {
+                listener.notifyComputerUpdated(computer);
             }
         }
 
@@ -290,16 +318,54 @@ public class ComputerManagerService extends Service {
             return null;
         }
 
+        public void setRouteChoice(String uuid, final AddressRoutes.Choice choice) {
+            editComputer(uuid, new ComputerEdit() {
+                @Override
+                public boolean apply(ComputerDetails computer) {
+                    return computer.setRouteChoice(choice);
+                }
+            });
+        }
+
+        public boolean addAddress(String uuid, String host, int port) {
+            if (port <= 0 || port > 65535 || AddressRoutes.classify(host) == null) {
+                return false;
+            }
+
+            final ComputerDetails.AddressTuple address = new ComputerDetails.AddressTuple(host.trim(), port);
+            return editComputer(uuid, new ComputerEdit() {
+                @Override
+                public boolean apply(ComputerDetails computer) {
+                    return computer.addUserAddress(address);
+                }
+            });
+        }
+
+        public boolean removeAddress(String uuid, final ComputerDetails.AddressTuple address) {
+            return editComputer(uuid, new ComputerEdit() {
+                @Override
+                public boolean apply(ComputerDetails computer) {
+                    return computer.removeAddress(address);
+                }
+            });
+        }
+
         public void invalidateStateForComputer(String uuid) {
+            PollingTuple match = null;
             synchronized (pollingTuples) {
                 for (PollingTuple tuple : pollingTuples) {
                     if (uuid.equals(tuple.computer.uuid)) {
-                        // We need the network lock to prevent a concurrent poll
-                        // from wiping this change out
-                        synchronized (tuple.networkLock) {
-                            tuple.computer.state = ComputerDetails.State.UNKNOWN;
-                        }
+                        match = tuple;
+                        break;
                     }
+                }
+            }
+
+            if (match != null) {
+                // We need the network lock to prevent a concurrent poll
+                // from wiping this change out
+                synchronized (match.networkLock) {
+                    match.computer.state = ComputerDetails.State.UNKNOWN;
                 }
             }
         }
@@ -435,13 +501,87 @@ public class ComputerManagerService extends Service {
         };
     }
 
+    private interface ComputerEdit {
+        boolean apply(ComputerDetails computer);
+    }
+
+    private boolean editComputer(String uuid, ComputerEdit edit) {
+        if (!getLocalDatabaseReference()) {
+            return false;
+        }
+
+        ComputerDetails changed = null;
+        synchronized (pollingTuples) {
+            for (PollingTuple tuple : pollingTuples) {
+                if (tuple.computer.uuid.equals(uuid)) {
+                    synchronized (dbLock) {
+                        if (edit.apply(tuple.computer)) {
+                            changed = tuple.computer;
+
+                            ComputerDetails savedComputer = dbManager.getComputerByUUID(uuid);
+                            if (savedComputer != null) {
+                                edit.apply(savedComputer);
+                                dbManager.updateComputer(savedComputer);
+                            }
+                        }
+                    }
+
+                    if (changed != null) {
+                        restartPolling(tuple);
+                    }
+                    break;
+                }
+            }
+        }
+
+        ComputerManagerListener currentListener = listener;
+        if (changed != null && currentListener != null) {
+            currentListener.notifyComputerUpdated(changed);
+        }
+
+        releaseLocalDatabaseReference();
+        return changed != null;
+    }
+
+    private void restartPolling(PollingTuple tuple) {
+        tuple.networkLock = new Object();
+
+        if (tuple.thread != null) {
+            tuple.thread.interrupt();
+            tuple.thread = null;
+        }
+
+        if (pollingActive) {
+            tuple.thread = createPollingThread(tuple);
+            tuple.thread.start();
+        }
+    }
+
+    private void setStateForAll(ComputerDetails.State state) {
+        List<ComputerDetails> changed = new ArrayList<>();
+        synchronized (pollingTuples) {
+            for (PollingTuple tuple : pollingTuples) {
+                tuple.computer.state = state;
+                changed.add(tuple.computer);
+            }
+        }
+
+        ComputerManagerListener currentListener = listener;
+        if (currentListener != null) {
+            for (ComputerDetails computer : changed) {
+                currentListener.notifyComputerUpdated(computer);
+            }
+        }
+    }
+
     private void addTuple(ComputerDetails details) {
+        ComputerDetails updated = null;
         synchronized (pollingTuples) {
             for (PollingTuple tuple : pollingTuples) {
                 // Check if this is the same computer
                 if (tuple.computer.uuid.equals(details.uuid)) {
                     // Update the saved computer with potentially new details
-                    tuple.computer.update(details);
+                    tuple.computer.updateKeepingBetterRoute(details);
 
                     // Start a polling thread if polling is active
                     if (pollingActive && tuple.thread == null) {
@@ -450,24 +590,33 @@ public class ComputerManagerService extends Service {
                     }
 
                     // Found an entry so we're done
-                    return;
+                    updated = tuple.computer;
+                    break;
                 }
             }
 
             // If we got here, we didn't find an entry
-            PollingTuple tuple = new PollingTuple(details, null);
-            if (pollingActive) {
-                tuple.thread = createPollingThread(tuple);
+            if (updated == null) {
+                PollingTuple tuple = new PollingTuple(details, null);
+                if (pollingActive) {
+                    tuple.thread = createPollingThread(tuple);
+                }
+                pollingTuples.add(tuple);
+                if (tuple.thread != null) {
+                    tuple.thread.start();
+                }
             }
-            pollingTuples.add(tuple);
-            if (tuple.thread != null) {
-                tuple.thread.start();
-            }
+        }
+
+        ComputerManagerListener currentListener = listener;
+        if (updated != null && currentListener != null) {
+            currentListener.notifyComputerUpdated(updated);
         }
     }
 
     public boolean addComputerBlocking(ComputerDetails fakeDetails) throws InterruptedException {
         // Block while we try to fill the details
+        ComputerDetails.AddressTuple offeredAddress = fakeDetails.localAddress;
 
         // We cannot use runPoll() here because it will attempt to persist the state of the machine
         // in the database, which would be bad because we don't have our pinned cert loaded yet.
@@ -477,6 +626,10 @@ public class ComputerManagerService extends Service {
                 for (PollingTuple tuple : pollingTuples) {
                     if (tuple.computer.uuid.equals(fakeDetails.uuid)) {
                         fakeDetails.serverCert = tuple.computer.serverCert;
+                        if (offeredAddress != null && !offeredAddress.equals(fakeDetails.activeAddress) &&
+                                tuple.computer.addresses.hasOtherLearned(offeredAddress)) {
+                            fakeDetails.removeAddress(offeredAddress);
+                        }
                         break;
                     }
                 }
@@ -546,14 +699,15 @@ public class ComputerManagerService extends Service {
             // If the current address's port number matches the active address's port number, we can also assume
             // the HTTPS port will also match. This assumption is currently safe because Sunshine sets all ports
             // as offsets from the base HTTP port and doesn't allow custom HttpsPort responses for WAN vs LAN.
+            ComputerDetails.AddressTuple activeAddress = details.activeAddress;
             boolean portMatchesActiveAddress = details.state == ComputerDetails.State.ONLINE &&
-                    details.activeAddress != null && address.port == details.activeAddress.port;
+                    activeAddress != null && address.port == activeAddress.port;
 
             NvHTTP http = new NvHTTP(address, portMatchesActiveAddress ? details.httpsPort : 0, idManager.getUniqueId(), details.serverCert,
                     PlatformBinding.getCryptoProvider(ComputerManagerService.this));
 
             // If this PC is currently online at this address, extend the timeouts to allow more time for the PC to respond.
-            boolean isLikelyOnline = details.state == ComputerDetails.State.ONLINE && address.equals(details.activeAddress);
+            boolean isLikelyOnline = details.state == ComputerDetails.State.ONLINE && address.equals(activeAddress);
 
             ComputerDetails newDetails = http.getComputerDetails(isLikelyOnline);
 
@@ -598,15 +752,7 @@ public class ComputerManagerService extends Service {
         }
     }
 
-    private void startParallelPollThread(ParallelPollTuple tuple, HashSet<ComputerDetails.AddressTuple> uniqueAddresses) {
-        // Don't bother starting a polling thread for an address that doesn't exist
-        // or if the address has already been polled with an earlier tuple
-        if (tuple.address == null || !uniqueAddresses.add(tuple.address)) {
-            tuple.complete = true;
-            tuple.returnedDetails = null;
-            return;
-        }
-
+    private void startParallelPollThread(ParallelPollTuple tuple) {
         tuple.pollingThread = new Thread() {
             @Override
             public void run() {
@@ -624,92 +770,60 @@ public class ComputerManagerService extends Service {
         tuple.pollingThread.start();
     }
 
-    private ComputerDetails parallelPollPc(ComputerDetails details) throws InterruptedException {
-        ParallelPollTuple localInfo = new ParallelPollTuple(details.localAddress, details);
-        ParallelPollTuple manualInfo = new ParallelPollTuple(details.manualAddress, details);
-        ParallelPollTuple remoteInfo = new ParallelPollTuple(details.remoteAddress, details);
-        ParallelPollTuple ipv6Info = new ParallelPollTuple(details.ipv6Address, details);
-
-        // These must be started in order of precedence for the deduplication algorithm
-        // to result in the correct behavior.
-        HashSet<ComputerDetails.AddressTuple> uniqueAddresses = new HashSet<>();
-        startParallelPollThread(localInfo, uniqueAddresses);
-        startParallelPollThread(manualInfo, uniqueAddresses);
-        startParallelPollThread(remoteInfo, uniqueAddresses);
-        startParallelPollThread(ipv6Info, uniqueAddresses);
+    private ComputerDetails parallelPollPc(ComputerDetails details, List<AddressBook.Entry> candidates) throws InterruptedException {
+        List<ParallelPollTuple> polls = new ArrayList<>(candidates.size());
+        for (AddressBook.Entry entry : candidates) {
+            ParallelPollTuple poll = new ParallelPollTuple(entry.address, details);
+            startParallelPollThread(poll);
+            polls.add(poll);
+        }
 
         try {
-            // Check local first
-            synchronized (localInfo) {
-                while (!localInfo.complete) {
-                    localInfo.wait();
-                }
+            for (ParallelPollTuple poll : polls) {
+                synchronized (poll) {
+                    while (!poll.complete) {
+                        poll.wait();
+                    }
 
-                if (localInfo.returnedDetails != null) {
-                    localInfo.returnedDetails.activeAddress = localInfo.address;
-                    return localInfo.returnedDetails;
-                }
-            }
-
-            // Now manual
-            synchronized (manualInfo) {
-                while (!manualInfo.complete) {
-                    manualInfo.wait();
-                }
-
-                if (manualInfo.returnedDetails != null) {
-                    manualInfo.returnedDetails.activeAddress = manualInfo.address;
-                    return manualInfo.returnedDetails;
-                }
-            }
-
-            // Now remote IPv4
-            synchronized (remoteInfo) {
-                while (!remoteInfo.complete) {
-                    remoteInfo.wait();
-                }
-
-                if (remoteInfo.returnedDetails != null) {
-                    remoteInfo.returnedDetails.activeAddress = remoteInfo.address;
-                    return remoteInfo.returnedDetails;
-                }
-            }
-
-            // Now global IPv6
-            synchronized (ipv6Info) {
-                while (!ipv6Info.complete) {
-                    ipv6Info.wait();
-                }
-
-                if (ipv6Info.returnedDetails != null) {
-                    ipv6Info.returnedDetails.activeAddress = ipv6Info.address;
-                    return ipv6Info.returnedDetails;
+                    if (poll.returnedDetails != null) {
+                        poll.returnedDetails.activeAddress = poll.address;
+                        return poll.returnedDetails;
+                    }
                 }
             }
         } finally {
             // Stop any further polling if we've found a working address or we've been
             // interrupted by an attempt to stop polling.
-            localInfo.interrupt();
-            manualInfo.interrupt();
-            remoteInfo.interrupt();
-            ipv6Info.interrupt();
+            for (ParallelPollTuple poll : polls) {
+                poll.interrupt();
+            }
         }
 
         return null;
     }
 
     private boolean pollComputer(ComputerDetails details) throws InterruptedException {
-        // Poll all addresses in parallel to speed up the process
-        LimeLog.info("Starting parallel poll for "+details.name+" ("+details.localAddress +", "+details.remoteAddress +", "+details.manualAddress+", "+details.ipv6Address+")");
-        ComputerDetails polledDetails = parallelPollPc(details);
-        LimeLog.info("Parallel poll for "+details.name+" returned address: "+details.activeAddress);
+        int routeGeneration = details.getRouteGeneration();
+        details.collectAddresses();
+        List<AddressBook.Entry> candidates = details.addresses.candidates(details.routeChoice);
 
-        if (polledDetails != null) {
+        // Poll all addresses in parallel to speed up the process
+        StringBuilder addressList = new StringBuilder();
+        for (AddressBook.Entry entry : candidates) {
+            addressList.append(' ').append(entry.address);
+        }
+        LimeLog.info("Starting parallel poll for "+details.name+" on route "+details.routeChoice+":"+addressList);
+        ComputerDetails polledDetails = parallelPollPc(details, candidates);
+        LimeLog.info("Parallel poll for "+details.name+" returned address: "+
+                (polledDetails != null ? polledDetails.activeAddress : null));
+
+        synchronized (details) {
+            if (polledDetails == null || routeGeneration != details.getRouteGeneration()) {
+                return false;
+            }
+
             details.update(polledDetails);
             return true;
-        }
-        else {
-            return false;
         }
     }
 
@@ -744,27 +858,13 @@ public class ComputerManagerService extends Service {
                 @Override
                 public void onAvailable(Network network) {
                     LimeLog.info("Resetting PC state for new available network");
-                    synchronized (pollingTuples) {
-                        for (PollingTuple tuple : pollingTuples) {
-                            tuple.computer.state = ComputerDetails.State.UNKNOWN;
-                            if (listener != null) {
-                                listener.notifyComputerUpdated(tuple.computer);
-                            }
-                        }
-                    }
+                    setStateForAll(ComputerDetails.State.UNKNOWN);
                 }
 
                 @Override
                 public void onLost(Network network) {
                     LimeLog.info("Offlining PCs due to network loss");
-                    synchronized (pollingTuples) {
-                        for (PollingTuple tuple : pollingTuples) {
-                            tuple.computer.state = ComputerDetails.State.OFFLINE;
-                            if (listener != null) {
-                                listener.notifyComputerUpdated(tuple.computer);
-                            }
-                        }
-                    }
+                    setStateForAll(ComputerDetails.State.OFFLINE);
                 }
             };
 
@@ -948,7 +1048,7 @@ public class ComputerManagerService extends Service {
 class PollingTuple {
     public Thread thread;
     public final ComputerDetails computer;
-    public final Object networkLock;
+    public volatile Object networkLock;
     public long lastSuccessfulPollMs;
 
     public PollingTuple(ComputerDetails computer, Thread thread) {

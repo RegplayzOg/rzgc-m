@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Locale;
 
 import com.limelight.LimeLog;
+import com.limelight.nvstream.http.AddressBook;
+import com.limelight.nvstream.http.AddressRoutes;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvHTTP;
 
@@ -19,6 +21,7 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -33,9 +36,13 @@ public class ComputerDatabaseManager {
         String REMOTE = "remote";
         String MANUAL = "manual";
         String IPv6 = "ipv6";
+        String KNOWN = "known";
+        String ROUTE = "route";
 
         String ADDRESS = "address";
         String PORT = "port";
+        String USER_ADDED = "user";
+        String LEARNED = "learned";
     }
 
     private static final String MAC_ADDRESS_COLUMN_NAME = "MacAddress";
@@ -107,18 +114,67 @@ public class ComputerDatabaseManager {
                 address.getString(AddressFields.ADDRESS), address.getInt(AddressFields.PORT));
     }
 
+    public static JSONObject addressesToJson(ComputerDetails details) throws JSONException {
+        details.collectAddresses();
+
+        JSONObject addresses = new JSONObject();
+        addresses.put(AddressFields.LOCAL, tupleToJson(details.localAddress));
+        addresses.put(AddressFields.REMOTE, tupleToJson(details.remoteAddress));
+        addresses.put(AddressFields.MANUAL, tupleToJson(details.manualAddress));
+        addresses.put(AddressFields.IPv6, tupleToJson(details.ipv6Address));
+
+        JSONArray known = new JSONArray();
+        for (AddressBook.Entry entry : details.addresses.entries()) {
+            JSONObject json = tupleToJson(entry.address);
+            json.put(AddressFields.USER_ADDED, entry.userAdded);
+            json.put(AddressFields.LEARNED, entry.learned);
+            known.put(json);
+        }
+        addresses.put(AddressFields.KNOWN, known);
+        addresses.put(AddressFields.ROUTE, details.routeChoice.name());
+
+        return addresses;
+    }
+
+    public static void addressesFromJson(ComputerDetails details, JSONObject addresses) throws JSONException {
+        details.localAddress = tupleFromJson(addresses, AddressFields.LOCAL);
+        details.remoteAddress = tupleFromJson(addresses, AddressFields.REMOTE);
+        details.manualAddress = tupleFromJson(addresses, AddressFields.MANUAL);
+        details.ipv6Address = tupleFromJson(addresses, AddressFields.IPv6);
+
+        JSONArray known = addresses.optJSONArray(AddressFields.KNOWN);
+        if (known != null) {
+            for (int i = 0; i < known.length(); i++) {
+                JSONObject json = known.getJSONObject(i);
+                details.addresses.add(new ComputerDetails.AddressTuple(
+                                json.getString(AddressFields.ADDRESS), json.getInt(AddressFields.PORT)),
+                        json.optBoolean(AddressFields.USER_ADDED), json.optBoolean(AddressFields.LEARNED));
+            }
+        }
+        else {
+            details.collectAddresses();
+        }
+
+        if (details.localAddress != null &&
+                AddressRoutes.classify(details.localAddress.address) != AddressRoutes.Kind.HOME) {
+            details.localAddress = null;
+        }
+
+        String route = addresses.optString(AddressFields.ROUTE);
+        for (AddressRoutes.Choice choice : AddressRoutes.Choice.values()) {
+            if (choice.name().equals(route)) {
+                details.routeChoice = choice;
+            }
+        }
+    }
+
     public boolean updateComputer(ComputerDetails details) {
         ContentValues values = new ContentValues();
         values.put(COMPUTER_UUID_COLUMN_NAME, details.uuid);
         values.put(COMPUTER_NAME_COLUMN_NAME, details.name);
 
         try {
-            JSONObject addresses = new JSONObject();
-            addresses.put(AddressFields.LOCAL, tupleToJson(details.localAddress));
-            addresses.put(AddressFields.REMOTE, tupleToJson(details.remoteAddress));
-            addresses.put(AddressFields.MANUAL, tupleToJson(details.manualAddress));
-            addresses.put(AddressFields.IPv6, tupleToJson(details.ipv6Address));
-            values.put(ADDRESSES_COLUMN_NAME, addresses.toString());
+            values.put(ADDRESSES_COLUMN_NAME, addressesToJson(details).toString());
         } catch (JSONException e) {
             throw new RuntimeException(e);
         }
@@ -144,11 +200,7 @@ public class ComputerDatabaseManager {
         details.uuid = c.getString(0);
         details.name = c.getString(1);
         try {
-            JSONObject addresses = new JSONObject(c.getString(2));
-            details.localAddress = tupleFromJson(addresses, AddressFields.LOCAL);
-            details.remoteAddress = tupleFromJson(addresses, AddressFields.REMOTE);
-            details.manualAddress = tupleFromJson(addresses, AddressFields.MANUAL);
-            details.ipv6Address = tupleFromJson(addresses, AddressFields.IPv6);
+            addressesFromJson(details, new JSONObject(c.getString(2)));
         } catch (JSONException e) {
             throw new RuntimeException(e);
          }
