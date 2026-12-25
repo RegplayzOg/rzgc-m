@@ -35,8 +35,8 @@ final class PadLayout {
         return l;
     }
 
-    private void add(String key, String label, boolean toggle, float size,
-                     boolean right, float x, boolean bottom, float y) {
+    void add(String key, String label, boolean toggle, float size,
+             boolean right, float x, boolean bottom, float y) {
         controls.add(new PadControl(key, label, toggle, size, right, x, bottom, y));
     }
 
@@ -54,6 +54,11 @@ final class PadLayout {
     }
 
     String toJson() {
+        JSONObject root = write();
+        return root == null ? null : root.toString();
+    }
+
+    JSONObject write() {
         try {
             JSONArray list = new JSONArray();
             for (PadControl c : controls) {
@@ -63,6 +68,7 @@ final class PadLayout {
                     o.put("label", c.label);
                 }
                 o.put("toggle", c.toggle);
+                o.put("look", c.look);
                 o.put("size", round(c.size));
                 o.put("right", c.right);
                 o.put("x", round(c.x));
@@ -76,18 +82,26 @@ final class PadLayout {
             root.put("height", round(refHeight));
             root.put("scale", refScale);
             root.put("controls", list);
-            return root.toString();
+            return root;
         } catch (JSONException e) {
             return null;
         }
     }
 
     static PadLayout fromJson(String text) {
-        if (text == null) {
+        try {
+            PadLayout l = text == null ? null : read(new JSONObject(text));
+            return l != null ? l : defaults();
+        } catch (JSONException e) {
             return defaults();
         }
+    }
+
+    static PadLayout read(JSONObject root) {
+        if (root == null) {
+            return null;
+        }
         try {
-            JSONObject root = new JSONObject(text);
             JSONArray list = root.getJSONArray("controls");
             PadLayout l = new PadLayout();
             for (int i = 0; i < list.length() && l.controls.size() < MAX_CONTROLS; i++) {
@@ -97,7 +111,7 @@ final class PadLayout {
                 }
             }
             if (l.controls.isEmpty() && list.length() > 0) {
-                return defaults();
+                return null;
             }
             float width = (float) root.optDouble("width", 0);
             float height = (float) root.optDouble("height", 0);
@@ -110,7 +124,7 @@ final class PadLayout {
             }
             return l;
         } catch (JSONException e) {
-            return defaults();
+            return null;
         }
     }
 
@@ -126,8 +140,10 @@ final class PadLayout {
             return null;
         }
         String label = o.optString("label", "");
-        return new PadControl(key, label.isEmpty() ? null : label, o.optBoolean("toggle"), (float) size,
+        PadControl c = new PadControl(key, label.isEmpty() ? null : label, o.optBoolean("toggle"), (float) size,
                 o.optBoolean("right"), (float) x, o.optBoolean("bottom"), (float) y);
+        c.look = c.canLook() && o.optBoolean("look", c.look);
+        return c;
     }
 
     private static boolean usable(double v) {

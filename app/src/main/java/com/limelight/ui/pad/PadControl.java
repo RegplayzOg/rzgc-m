@@ -10,6 +10,7 @@ final class PadControl {
     final int code;
     final String label;
     boolean toggle;
+    boolean look;
     float size;
     boolean right;
     boolean bottom;
@@ -21,6 +22,7 @@ final class PadControl {
         this.code = PadKeys.code(key);
         this.label = label;
         this.toggle = toggle && canToggle();
+        this.look = PadKeys.looks(code);
         this.right = right;
         this.x = x;
         this.bottom = bottom;
@@ -34,6 +36,18 @@ final class PadControl {
 
     boolean canToggle() {
         return !isStick() && !PadKeys.isWheel(code);
+    }
+
+    boolean canLook() {
+        return canToggle();
+    }
+
+    PadControl withKey(String newKey) {
+        PadControl c = new PadControl(newKey, null, toggle, size, right, x, bottom, y);
+        if (canLook() && look != PadKeys.looks(code)) {
+            c.look = look && c.canLook();
+        }
+        return c;
     }
 
     void setSize(float value) {

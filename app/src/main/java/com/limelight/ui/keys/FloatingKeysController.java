@@ -166,7 +166,7 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
         overlay.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !panel.isNaming()) {
                     setImeBottom(Math.max(insetImeOverlap(insets), geometricImeOverlap()));
                 }
                 handler.post(layoutTask);
@@ -597,7 +597,7 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
     }
 
     void updateImeOverlap() {
-        if (overlayWidth() > 0) {
+        if (overlayWidth() > 0 && !panel.isNaming()) {
             setImeBottom(measureImeOverlap());
         }
     }

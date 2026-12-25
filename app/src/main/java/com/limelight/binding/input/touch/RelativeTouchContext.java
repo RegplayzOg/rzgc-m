@@ -145,9 +145,13 @@ public class RelativeTouchContext implements TouchContext {
                 yDelta <= TAP_MOVEMENT_THRESHOLD;
     }
 
+    private boolean isInGame() {
+        return gameSpeed > 0;
+    }
+
     private boolean isTap(long eventTime)
     {
-        if (confirmedDrag || confirmedMove || confirmedScroll) {
+        if (isInGame() || confirmedDrag || confirmedMove || confirmedScroll) {
             return false;
         }
 
@@ -189,7 +193,7 @@ public class RelativeTouchContext implements TouchContext {
             distanceMoved = 0;
             pendingX = pendingY = 0;
 
-            if (actionIndex == 0) {
+            if (actionIndex == 0 && !isInGame()) {
                 // Start the timer for engaging a drag
                 startDragTimer();
             }
@@ -283,7 +287,7 @@ public class RelativeTouchContext implements TouchContext {
                 int deltaY = eventY - lastTouchY;
 
                 if (pointerCount != 2) {
-                    boolean moved = gameSpeed > 0;
+                    boolean moved = isInGame();
                     if (moved) {
                         moveInGame(deltaX, deltaY);
                     }

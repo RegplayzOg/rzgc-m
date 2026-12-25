@@ -32,12 +32,15 @@ public class GamePadController {
     private static final String PREFS_NAME = "GamePad";
     private static final String PREF_ON = "on";
     private static final String PREF_OPACITY = "opacity";
-    private static final String PREF_LAYOUT = "layout";
+    private static final String PREF_LOADOUTS = "loadouts";
+    private static final String PREF_OLD_LAYOUT = "layout";
+    private static final String PREF_OLD_LOOK = "look_speed";
     private static final int DEFAULT_OPACITY = 55;
     private static final int MIN_OPACITY = 20;
     private static final int MAX_OPACITY = 100;
     private static final int MAX_POINTERS = 32;
     private static final float BETWEEN = 10;
+    private static final float LOOK_SLOP = 6;
     private static final long WHEEL_DELAY = 350;
     private static final long WHEEL_INTERVAL = 110;
     private static final float NEW_BUTTON_SIZE = 52;
@@ -51,6 +54,7 @@ public class GamePadController {
     private final SharedPreferences prefs;
     private final float density;
     private final KeyCounter keys;
+    private final PadLoadouts loadouts;
     private final List<PadControlView> views = new ArrayList<>();
     private final Rect insets = new Rect();
     private final Rect newInsets = new Rect();
@@ -60,6 +64,7 @@ public class GamePadController {
     private final PadControlView[] first = new PadControlView[MAX_POINTERS];
     private final PadControlView[] second = new PadControlView[MAX_POINTERS];
     private final boolean[] aiming = new boolean[MAX_POINTERS];
+    private final boolean[] resting = new boolean[MAX_POINTERS];
     private final int[] sector = new int[MAX_POINTERS];
     private final float[] lastX = new float[MAX_POINTERS];
     private final float[] lastY = new float[MAX_POINTERS];
@@ -115,7 +120,10 @@ public class GamePadController {
             }
         });
         on = readBoolean();
-        opacity = clampOpacity(readOpacity());
+        opacity = clampOpacity(readInt(PREF_OPACITY, DEFAULT_OPACITY));
+        loadouts = PadLoadouts.load(readString(PREF_LOADOUTS), readString(PREF_OLD_LAYOUT),
+                readInt(PREF_OLD_LOOK, PadLoadouts.DEFAULT_LOOK));
+        layout = loadouts.current().layout;
         parent.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
@@ -134,19 +142,19 @@ public class GamePadController {
         }
     }
 
-    private int readOpacity() {
+    private int readInt(String name, int fallback) {
         try {
-            return prefs.getInt(PREF_OPACITY, DEFAULT_OPACITY);
+            return prefs.getInt(name, fallback);
         } catch (ClassCastException e) {
-            return DEFAULT_OPACITY;
+            return fallback;
         }
     }
 
-    private PadLayout readLayout() {
+    private String readString(String name) {
         try {
-            return PadLayout.fromJson(prefs.getString(PREF_LAYOUT, null));
+            return prefs.getString(name, null);
         } catch (ClassCastException e) {
-            return PadLayout.defaults();
+            return null;
         }
     }
 
@@ -236,6 +244,91 @@ public class GamePadController {
         notifyListener();
     }
 
+    public List<String> getLoadoutNames() {
+        return loadouts.names();
+    }
+
+    public int getLoadout() {
+        return loadouts.index();
+    }
+
+    public void selectLoadout(int index) {
+        settle();
+        if (loadouts.select(index)) {
+            showLoadout();
+        }
+    }
+
+    public static List<String> getPresetNames() {
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < PadPresets.count(); i++) {
+            names.add(PadPresets.name(i));
+        }
+        return names;
+    }
+
+    public boolean canAddLoadout() {
+        return loadouts.canAdd();
+    }
+
+    public void addLoadout(int preset) {
+        settle();
+        if (loadouts.addPreset(PadPresets.key(preset))) {
+            showLoadout();
+        }
+    }
+
+    public void copyLoadout() {
+        settle();
+        if (loadouts.addCopy()) {
+            showLoadout();
+        }
+    }
+
+    public void renameLoadout(String name) {
+        loadouts.rename(name);
+        persist();
+        notifyListener();
+    }
+
+    public boolean canRemoveLoadout() {
+        return loadouts.canRemove();
+    }
+
+    public void removeLoadout() {
+        settle();
+        if (loadouts.remove()) {
+            showLoadout();
+        }
+    }
+
+    private void settle() {
+        finishEditing();
+        releaseAll();
+    }
+
+    private void showLoadout() {
+        layout = loadouts.current().layout;
+        persist();
+        if (fit != null) {
+            build();
+        }
+        notifyListener();
+    }
+
+    public int getLookSpeed() {
+        return loadouts.current().look;
+    }
+
+    public void setLookSpeed(int percent) {
+        int value = PadLoadouts.clampLook(percent);
+        if (value != loadouts.current().look) {
+            loadouts.current().look = value;
+            persist();
+            notifyListener();
+        }
+    }
+
     private static int clampOpacity(int percent) {
         return Math.max(MIN_OPACITY, Math.min(MAX_OPACITY, percent));
     }
@@ -302,11 +395,8 @@ public class GamePadController {
             parent.removeView(v);
         }
         views.clear();
-        if (layout == null) {
-            layout = readLayout();
-        }
         for (PadControl c : layout.controls) {
-            attach(c);
+            views.add(createView(c));
         }
         fitNow();
         if (editor != null) {
@@ -314,11 +404,11 @@ public class GamePadController {
         }
     }
 
-    private void attach(PadControl control) {
+    private PadControlView createView(PadControl control) {
         PadControlView v = new PadControlView(activity, this, control);
         v.setVisibility(isVisible() ? View.VISIBLE : View.GONE);
-        views.add(v);
         parent.addView(v, new FrameLayout.LayoutParams(0, 0, Gravity.TOP | Gravity.LEFT));
+        return v;
     }
 
     private void raiseViews() {
@@ -454,8 +544,9 @@ public class GamePadController {
                 second[id] = other;
             }
         }
-        aiming[id] = PadKeys.aims(hit.control.code)
-                || second[id] != null && PadKeys.aims(second[id].control.code);
+        aiming[id] = hit.control.look || second[id] != null && second[id].control.look;
+        resting[id] = !PadKeys.isMouse(hit.control.code)
+                && (second[id] == null || !PadKeys.isMouse(second[id].control.code));
         press(hit);
         if (second[id] != null) {
             press(second[id]);
@@ -480,6 +571,16 @@ public class GamePadController {
         float dx = x - lastX[id];
         float dy = y - lastY[id];
         if (dx == 0 && dy == 0) {
+            return;
+        }
+        if (editor == null && aiming[id] && resting[id]) {
+            float slop = LOOK_SLOP * density;
+            if (dx * dx + dy * dy < slop * slop) {
+                return;
+            }
+            resting[id] = false;
+            lastX[id] = x;
+            lastY[id] = y;
             return;
         }
         lastX[id] = x;
@@ -514,6 +615,7 @@ public class GamePadController {
         first[id] = null;
         second[id] = null;
         aiming[id] = false;
+        resting[id] = false;
         sector[id] = StickLogic.NONE;
     }
 
@@ -663,7 +765,15 @@ public class GamePadController {
 
     private void save() {
         fit.commit();
-        prefs.edit().putString(PREF_LAYOUT, layout.toJson()).apply();
+        persist();
+    }
+
+    private void persist() {
+        prefs.edit().putString(PREF_LOADOUTS, loadouts.toJson()).apply();
+    }
+
+    String loadoutName() {
+        return loadouts.current().name;
     }
 
     void select(PadControlView v) {
@@ -713,7 +823,7 @@ public class GamePadController {
                 false, (fitWidth - insets.left - insets.right) / density / 2 / fit.scale,
                 false, (fitHeight - insets.top - insets.bottom) / density / 2 / fit.scale);
         layout.controls.add(c);
-        attach(c);
+        views.add(createView(c));
         fitNow();
         fit.moveToFreeSpot(views.size() - 1);
         applyFit();
@@ -761,10 +871,38 @@ public class GamePadController {
         editor.refresh();
     }
 
+    void toggleSelectedLook() {
+        if (selected == null || !selected.control.canLook()) {
+            return;
+        }
+        selected.control.look = !selected.control.look;
+        save();
+        editor.refresh();
+    }
+
+    void changeSelectedKey(String key) {
+        int i = views.indexOf(selected);
+        if (i < 0 || selected.control.isStick() || PadKeys.STICK.equals(key)) {
+            return;
+        }
+        endDrag();
+        fit.commit();
+        PadControl changed = selected.control.withKey(key);
+        select(null);
+        parent.removeView(views.get(i));
+        layout.controls.set(i, changed);
+        views.set(i, createView(changed));
+        applyFit(i);
+        save();
+        raiseViews();
+        select(views.get(i));
+    }
+
     void resetLayout() {
         endDrag();
-        prefs.edit().remove(PREF_LAYOUT).apply();
-        layout = PadLayout.defaults();
+        layout = PadPresets.layout(loadouts.current().base);
+        loadouts.current().layout = layout;
+        persist();
         build();
         raiseViews();
         editor.place();

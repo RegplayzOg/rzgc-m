@@ -6,8 +6,10 @@ import android.view.ViewGroup;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 class KeyGrid extends ViewGroup {
     private static final class Cell {
@@ -20,6 +22,7 @@ class KeyGrid extends ViewGroup {
 
     private final Map<String, View> named = new HashMap<>();
     private final List<Cell> cells = new ArrayList<>();
+    private final Set<View> fullWidth = new HashSet<>();
     private String[] wideRows;
     private String[] narrowRows;
     private int wideFlow;
@@ -45,6 +48,11 @@ class KeyGrid extends ViewGroup {
         named.put(name, view);
         addView(view);
         return view;
+    }
+
+    void addFullWidth(View view) {
+        fullWidth.add(view);
+        addView(view);
     }
 
     boolean has(String name) {
@@ -110,16 +118,24 @@ class KeyGrid extends ViewGroup {
             int needed = (shown.size() + target - 1) / target;
             columns = Math.max(1, Math.min(needed, width / minCellWidth));
         }
-        for (int i = 0; i < shown.size(); i++) {
+        int row = 0;
+        int at = 0;
+        for (View view : shown) {
+            boolean full = fullWidth.contains(view);
+            if (at == columns || full && at > 0) {
+                row++;
+                at = 0;
+            }
             Cell cell = new Cell();
-            cell.view = shown.get(i);
-            cell.row = i / columns;
-            cell.start = i % columns;
+            cell.view = view;
+            cell.row = row;
+            cell.start = at;
             cell.span = 1;
-            cell.columns = columns;
+            cell.columns = full ? 1 : columns;
             cells.add(cell);
+            at = full ? columns : at + 1;
         }
-        return (shown.size() + columns - 1) / columns;
+        return at > 0 ? row + 1 : row;
     }
 
     private static int edge(int position, int columns, int width) {

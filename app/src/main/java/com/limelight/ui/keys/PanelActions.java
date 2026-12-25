@@ -1,11 +1,33 @@
 package com.limelight.ui.keys;
 
+import java.util.List;
+
 public interface PanelActions {
     boolean isPadOn();
 
     void setPadOn(boolean on);
 
     void editPad();
+
+    List<String> getLoadouts();
+
+    int getLoadout();
+
+    void selectLoadout(int index);
+
+    List<String> getLoadoutPresets();
+
+    boolean canAddLoadout();
+
+    void addLoadout(int preset);
+
+    void copyLoadout();
+
+    void renameLoadout(String name);
+
+    boolean canRemoveLoadout();
+
+    void removeLoadout();
 
     int getPadOpacity();
 

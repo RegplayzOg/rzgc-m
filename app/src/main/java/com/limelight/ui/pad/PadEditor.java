@@ -22,6 +22,7 @@ import java.util.List;
 final class PadEditor {
     private static final int BUTTON_HEIGHT = 40;
     private static final int RESET_TIMEOUT = 3000;
+    private static final int HINT_WIDTH = 250;
     private static final int[] OPACITY_STEPS = {20, 40, 55, 70, 85, 100};
     private static final String[] MOUSE = {PadKeys.MOUSE_LEFT, PadKeys.MOUSE_RIGHT, PadKeys.MOUSE_MIDDLE,
             PadKeys.WHEEL_UP, PadKeys.WHEEL_DOWN};
@@ -39,16 +40,20 @@ final class PadEditor {
     private final LinearLayout rowTwo;
     private final TextView hint;
     private final TextView add;
+    private final TextView change;
     private final TextView smaller;
     private final TextView bigger;
     private final TextView mode;
+    private final TextView look;
     private final TextView remove;
     private final TextView reset;
     private final TextView opacity;
     private final TextView done;
     private View picker;
+    private boolean pickerChanges;
     private boolean resetArmed;
     private boolean fresh = true;
+    private boolean picked;
 
     private final Runnable disarm = new Runnable() {
         @Override
@@ -82,12 +87,19 @@ final class PadEditor {
         bar.addView(rowOne);
         bar.addView(rowTwo);
 
-        add = button("Add key", 64, new Runnable() {
+        add = button("Add key", 60, new Runnable() {
             @Override
             public void run() {
-                togglePicker();
+                togglePicker(false);
             }
         });
+        change = button("Key", 46, new Runnable() {
+            @Override
+            public void run() {
+                togglePicker(true);
+            }
+        });
+        change.setContentDescription("Change key");
         smaller = button("\u2212", 40, new Runnable() {
             @Override
             public void run() {
@@ -104,13 +116,19 @@ final class PadEditor {
         });
         bigger.setContentDescription("Bigger");
         bigger.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
-        mode = button("Hold", 64, new Runnable() {
+        mode = button("Hold", 54, new Runnable() {
             @Override
             public void run() {
                 pad.toggleSelectedMode();
             }
         });
-        remove = button("Remove", 60, new Runnable() {
+        look = button("Aim off", 56, new Runnable() {
+            @Override
+            public void run() {
+                pad.toggleSelectedLook();
+            }
+        });
+        remove = button("Remove", 58, new Runnable() {
             @Override
             public void run() {
                 pad.removeSelected();
@@ -142,11 +160,13 @@ final class PadEditor {
         done.setBackground(background(0xFF2F7DE1, 0xFF8DB8F5));
 
         hint = new TextView(activity);
-        hint.setText("Drag to move. Tap to change.");
         hint.setTextColor(0xCCFFFFFF);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, dp(2), 0, dp(4));
+        hint.setSingleLine(true);
+        hint.setWidth(dp(HINT_WIDTH));
+        hint.setEllipsize(TextUtils.TruncateAt.END);
         bar.addView(hint, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         refresh();
@@ -206,6 +226,7 @@ final class PadEditor {
         v.setSoundEffectsEnabled(false);
         StateListDrawable bg = new StateListDrawable();
         bg.addState(new int[]{android.R.attr.state_pressed}, background(0xFF2F7DE1, 0xFF8DB8F5));
+        bg.addState(new int[]{android.R.attr.state_selected}, background(0xFF174A8C, 0xFF8DB8F5));
         bg.addState(new int[0], background(0xFF3A404A, 0xFF555C68));
         v.setBackground(bg);
         v.setOnClickListener(new View.OnClickListener() {
@@ -252,7 +273,7 @@ final class PadEditor {
         fresh = true;
         place();
         if (open) {
-            togglePicker();
+            togglePicker(pickerChanges);
         }
     }
 
@@ -272,14 +293,34 @@ final class PadEditor {
 
     void refresh() {
         PadControl c = pad.selectedControl();
-        enable(smaller, c != null);
-        enable(bigger, c != null);
-        enable(remove, c != null);
+        if (picked != (c != null)) {
+            picked = c != null;
+            setResetArmed(false);
+            fresh = true;
+        }
+        enable(change, c != null && !c.isStick());
         enable(mode, c != null && c.canToggle());
         mode.setText(c != null && c.toggle ? "Toggle" : "Hold");
+        enable(look, c != null && c.canLook());
+        look.setText(c != null && c.look ? "Aim on" : "Aim off");
+        look.setSelected(c != null && c.look);
         opacity.setText(pad.getOpacity() + "%");
         opacity.setContentDescription("Opacity " + pad.getOpacity() + "%");
-        hint.setVisibility(c == null ? View.VISIBLE : View.GONE);
+        hint.setText(hint(c));
+        if (fresh) {
+            place();
+        }
+    }
+
+    private String hint(PadControl c) {
+        if (c == null) {
+            return pad.loadoutName() + ": drag to move, tap to change";
+        }
+        if (!c.canLook()) {
+            return c.title() + ": drag to move";
+        }
+        return c.look ? "Aim on: hold it and drag to move the view"
+                : "Aim off: dragging it does not move the view";
     }
 
     private static void enable(TextView v, boolean enabled) {
@@ -291,14 +332,19 @@ final class PadEditor {
         rowOne.removeAllViews();
         rowTwo.removeAllViews();
         rowTwo.setVisibility(twoRows ? View.VISIBLE : View.GONE);
-        rowOne.addView(add);
-        rowOne.addView(smaller);
-        rowOne.addView(bigger);
-        rowOne.addView(mode);
         LinearLayout next = twoRows ? rowTwo : rowOne;
-        next.addView(remove);
-        next.addView(opacity);
-        next.addView(reset);
+        rowOne.addView(add);
+        if (picked) {
+            rowOne.addView(change);
+            rowOne.addView(smaller);
+            rowOne.addView(bigger);
+            next.addView(mode);
+            next.addView(look);
+            next.addView(remove);
+        } else {
+            rowOne.addView(opacity);
+            next.addView(reset);
+        }
         next.addView(done);
     }
 
@@ -335,11 +381,8 @@ final class PadEditor {
     }
 
     private void measureBar() {
-        int hintState = hint.getVisibility();
-        hint.setVisibility(View.VISIBLE);
         int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
         bar.measure(any, any);
-        hint.setVisibility(hintState);
     }
 
     private boolean isClear(int x, int y, int w, int h) {
@@ -364,10 +407,11 @@ final class PadEditor {
         return true;
     }
 
-    private void togglePicker() {
+    private void togglePicker(boolean changes) {
         if (closePicker()) {
             return;
         }
+        pickerChanges = changes;
         Rect safe = pad.safeInsets();
         int freeWidth = parent.getWidth() - safe.left - safe.right;
         int freeHeight = parent.getHeight() - safe.top - safe.bottom;
@@ -386,7 +430,7 @@ final class PadEditor {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(0, 0, scrollRoom, 0);
         TextView title = new TextView(activity);
-        title.setText("Add a key");
+        title.setText(changes ? "Change " + pad.selectedControl().title() + " to" : "Add a key");
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         title.setPadding(dp(4), 0, 0, 0);
@@ -410,7 +454,7 @@ final class PadEditor {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         List<String> mouse = new ArrayList<>();
-        if (!pad.hasStick()) {
+        if (!changes && !pad.hasStick()) {
             mouse.add(PadKeys.STICK);
         }
         addAll(mouse, MOUSE);
@@ -474,7 +518,11 @@ final class PadEditor {
                 @Override
                 public void run() {
                     closePicker();
-                    pad.addControl(key);
+                    if (pickerChanges) {
+                        pad.changeSelectedKey(key);
+                    } else {
+                        pad.addControl(key);
+                    }
                 }
             }));
         }

@@ -93,6 +93,7 @@ import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -149,7 +150,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private FloatingKeysController floatingKeys;
     private GamePadController pad;
     private ZoomController zoom;
-    private SharedPreferences padPrefs;
     private final RelativeTouchContext[] padTouchContextMap = new RelativeTouchContext[2];
     private float lookX;
     private float lookY;
@@ -615,7 +615,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void createGamePad() {
-        padPrefs = getSharedPreferences("GamePad", MODE_PRIVATE);
         pad = new GamePadController(this, (FrameLayout) streamView.getParent(), new GamePadController.Host() {
             @Override
             public void onPadKey(int vk, boolean down) {
@@ -652,7 +651,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 if (conn == null || streamView.getWidth() == 0 || streamView.getHeight() == 0) {
                     return;
                 }
-                float speed = getLookSpeedPercent() / 100f;
+                float speed = pad.getLookSpeed() / 100f;
                 lookX += dx * speed * REFERENCE_HORIZ_RES / streamView.getWidth();
                 lookY += dy * speed * REFERENCE_VERT_RES / streamView.getHeight();
                 short moveX = (short) lookX;
@@ -668,6 +667,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             @Override
             public void onPadStateChanged() {
                 cancelTouches();
+                applyLookSpeed();
                 updateControllers();
                 floatingKeys.refreshActions();
             }
@@ -689,6 +689,56 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
 
             @Override
+            public List<String> getLoadouts() {
+                return pad.getLoadoutNames();
+            }
+
+            @Override
+            public int getLoadout() {
+                return pad.getLoadout();
+            }
+
+            @Override
+            public void selectLoadout(int index) {
+                pad.selectLoadout(index);
+            }
+
+            @Override
+            public List<String> getLoadoutPresets() {
+                return GamePadController.getPresetNames();
+            }
+
+            @Override
+            public boolean canAddLoadout() {
+                return pad.canAddLoadout();
+            }
+
+            @Override
+            public void addLoadout(int preset) {
+                pad.addLoadout(preset);
+            }
+
+            @Override
+            public void copyLoadout() {
+                pad.copyLoadout();
+            }
+
+            @Override
+            public void renameLoadout(String name) {
+                pad.renameLoadout(name);
+            }
+
+            @Override
+            public boolean canRemoveLoadout() {
+                return pad.canRemoveLoadout();
+            }
+
+            @Override
+            public void removeLoadout() {
+                pad.removeLoadout();
+            }
+
+            @Override
             public int getPadOpacity() {
                 return pad.getOpacity();
             }
@@ -700,13 +750,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
             @Override
             public int getLookSpeed() {
-                return getLookSpeedPercent();
+                return pad.getLookSpeed();
             }
 
             @Override
             public void setLookSpeed(int percent) {
-                padPrefs.edit().putInt("look_speed", percent).apply();
-                applyLookSpeed();
+                pad.setLookSpeed(percent);
             }
 
             @Override
@@ -746,14 +795,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         });
     }
 
-    private int getLookSpeedPercent() {
-        return Math.max(25, Math.min(300, padPrefs.getInt("look_speed", 100)));
-    }
-
     private void applyLookSpeed() {
         for (RelativeTouchContext context : padTouchContextMap) {
             if (context != null) {
-                context.setGameSpeed(padPrefs != null ? getLookSpeedPercent() / 100f : 1f);
+                context.setGameSpeed(pad != null ? pad.getLookSpeed() / 100f : 1f);
             }
         }
     }

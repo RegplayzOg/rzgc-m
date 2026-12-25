@@ -52,9 +52,10 @@ final class PadKeys {
         return code >= MOUSE_BASE && code < CODE_COUNT;
     }
 
-    static boolean aims(int code) {
+    static boolean looks(int code) {
         return code == MOUSE_BASE + MouseButtonPacket.BUTTON_LEFT
-                || code == MOUSE_BASE + MouseButtonPacket.BUTTON_RIGHT;
+                || code == MOUSE_BASE + MouseButtonPacket.BUTTON_RIGHT
+                || code >= 'A' && code <= 'Z' || code >= '0' && code <= '9';
     }
 
     static String label(String key) {

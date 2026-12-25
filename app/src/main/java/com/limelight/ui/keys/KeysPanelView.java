@@ -1,18 +1,27 @@
 package com.limelight.ui.keys;
 
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import com.limelight.nvstream.input.KeyboardPacket;
@@ -51,6 +60,8 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     private static final String PREF_ENTER_AFTER_SEND = "enter_after_send";
     private static final String PREF_CUSTOM_COMBOS = "custom_combos";
     private static final long REPEAT_START_MS = 100;
+    private static final long DELETE_CONFIRM_MS = 3000;
+    private static final int MAX_LOADOUT_NAME = 24;
 
     private static final int HEADER_DP = 42;
     private static final int WIDE_BODY_DP = 144;
@@ -154,6 +165,12 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     private OptionRow charsRow;
     private OptionRow newlineRow;
     private OptionRow padRow;
+    private LoadoutList loadoutList;
+    private OptionRow loadoutRow;
+    private KeyButton loadoutDelete;
+    private AlertDialog nameDialog;
+    private boolean deleteArmed;
+    private String shownLoadout;
     private OptionRow opacityRow;
     private OptionRow speedRow;
     private OptionRow zoomRow;
@@ -719,18 +736,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
             }
         }).asMain();
         page.addView(padRow);
-        opacitySlider = new SliderView(getContext(), "Button visibility", 20, 100, 5, new SliderView.Listener() {
-            @Override
-            public void onValue(int value) {
-                opacityRow.setDetail(value + " %");
-                if (actions != null) {
-                    actions.setPadOpacity(value);
-                }
-            }
-        });
-        opacityRow = new OptionRow(getContext(), "Button visibility", "").withWideTrailing(opacitySlider, 1.5f);
-        page.addView(opacityRow);
-        page.addView(new OptionRow(getContext(), "Button layout", "Move and resize the buttons").withTrailing(
+        page.addView(new OptionRow(getContext(), "Button layout", "Keys, places, sizes and aim").withTrailing(
                 button("Edit buttons", KeyButton.TONE_KEY, new Runnable() {
                     @Override
                     public void run() {
@@ -741,6 +747,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
                         }
                     }
                 })));
+        buildLoadouts(page);
         speedSlider = new SliderView(getContext(), "Look speed", 25, 300, 5, new SliderView.Listener() {
             @Override
             public void onValue(int value) {
@@ -752,6 +759,17 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         });
         speedRow = new OptionRow(getContext(), "Look speed", "").withWideTrailing(speedSlider, 1.5f);
         page.addView(speedRow);
+        opacitySlider = new SliderView(getContext(), "Button visibility", 20, 100, 5, new SliderView.Listener() {
+            @Override
+            public void onValue(int value) {
+                opacityRow.setDetail(value + " %");
+                if (actions != null) {
+                    actions.setPadOpacity(value);
+                }
+            }
+        });
+        opacityRow = new OptionRow(getContext(), "Button visibility", "").withWideTrailing(opacitySlider, 1.5f);
+        page.addView(opacityRow);
         zoomReset = button("Reset zoom", KeyButton.TONE_KEY, new Runnable() {
             @Override
             public void run() {
@@ -775,6 +793,137 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         page.addView(zoomLockRow);
     }
 
+    private void buildLoadouts(KeyGrid page) {
+        loadoutList = new LoadoutList(getContext(), new LoadoutList.Callbacks() {
+            @Override
+            public void onLoadoutChosen(int index) {
+                PanelActions target = actions;
+                if (target.isPadOn()) {
+                    callbacks.onCloseRequested();
+                }
+                target.selectLoadout(index);
+                refreshActions();
+            }
+
+            @Override
+            public void onPresetChosen(int preset) {
+                actions.addLoadout(preset);
+                refreshActions();
+            }
+
+            @Override
+            public void onCopyChosen() {
+                actions.copyLoadout();
+                refreshActions();
+                askLoadoutName();
+            }
+        });
+        page.addFullWidth(loadoutList);
+        LinearLayout buttons = bar();
+        buttons.addView(button("Rename", KeyButton.TONE_KEY, new Runnable() {
+            @Override
+            public void run() {
+                askLoadoutName();
+            }
+        }));
+        loadoutDelete = button("Delete", KeyButton.TONE_KEY, new Runnable() {
+            @Override
+            public void run() {
+                boolean sure = deleteArmed;
+                setDeleteArmed(!sure);
+                if (sure) {
+                    actions.removeLoadout();
+                    refreshActions();
+                }
+            }
+        });
+        buttons.addView(loadoutDelete);
+        loadoutRow = new OptionRow(getContext(), "", "Loadout in use").withTrailing(buttons);
+        page.addView(loadoutRow);
+    }
+
+    private final Runnable disarmDelete = new Runnable() {
+        @Override
+        public void run() {
+            setDeleteArmed(false);
+        }
+    };
+
+    private void setDeleteArmed(boolean armed) {
+        scheduler.cancel(disarmDelete);
+        deleteArmed = armed;
+        loadoutDelete.setLabel(armed ? "Sure?" : "Delete");
+        loadoutDelete.setMark(armed ? KeyButton.MARK_LOCKED : KeyButton.MARK_NONE);
+        if (armed) {
+            scheduler.schedule(disarmDelete, DELETE_CONFIRM_MS);
+        }
+    }
+
+    private void askLoadoutName() {
+        closeNameDialog();
+        setDeleteArmed(false);
+        final EditText field = new EditText(getContext());
+        field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_LOADOUT_NAME)});
+        field.setSelectAllOnFocus(true);
+        field.setText(actions.getLoadouts().get(actions.getLoadout()));
+        final Runnable save = new Runnable() {
+            @Override
+            public void run() {
+                if (actions != null) {
+                    actions.renameLoadout(field.getText().toString());
+                    refreshActions();
+                }
+            }
+        };
+        field.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int action, KeyEvent event) {
+                if (isNaming()) {
+                    save.run();
+                    closeNameDialog();
+                }
+                return true;
+            }
+        });
+        nameDialog = new AlertDialog.Builder(getContext())
+                .setTitle("Name this loadout")
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        save.run();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .create();
+        nameDialog.setView(field, dp(20), dp(8), dp(20), 0);
+        if (nameDialog.getWindow() != null) {
+            nameDialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        nameDialog.show();
+        field.requestFocus();
+    }
+
+    boolean isNaming() {
+        return nameDialog != null && nameDialog.isShowing();
+    }
+
+    private void closeNameDialog() {
+        if (nameDialog != null) {
+            nameDialog.dismiss();
+            nameDialog = null;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        closeNameDialog();
+        super.onDetachedFromWindow();
+    }
+
     void setActions(PanelActions newActions) {
         actions = newActions;
         refreshActions();
@@ -791,6 +940,15 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         boolean padOn = actions.isPadOn();
         padRow.setChecked(padOn);
         padRow.setDetail(padOn ? "On: buttons are on the screen" : "Off: turn on to play with buttons");
+        List<String> loadouts = actions.getLoadouts();
+        String loadout = loadouts.get(actions.getLoadout());
+        loadoutList.show(loadouts, actions.getLoadout(), actions.getLoadoutPresets(), actions.canAddLoadout());
+        if (!loadout.equals(shownLoadout)) {
+            shownLoadout = loadout;
+            loadoutRow.setTitle(loadout);
+            setDeleteArmed(false);
+        }
+        loadoutDelete.setEnabled(actions.canRemoveLoadout());
         opacitySlider.setValue(actions.getPadOpacity());
         opacityRow.setDetail(opacitySlider.getValue() + " %");
         speedSlider.setValue(actions.getLookSpeed());
@@ -944,6 +1102,9 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
 
     void onClosed() {
         cancelTouches();
+        closeNameDialog();
+        setDeleteArmed(false);
+        loadoutList.reset();
         building = false;
         builder.reset();
         if (input.isLive()) {
