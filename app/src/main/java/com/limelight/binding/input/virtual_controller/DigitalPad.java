@@ -157,26 +157,57 @@ public class DigitalPad extends VirtualControllerElement {
         }
     }
 
+    private int directionAt(float x, float y) {
+        int result = 0;
+        if (x < getPercent(getWidth(), 33)) {
+            result |= DIGITAL_PAD_DIRECTION_LEFT;
+        }
+        if (x > getPercent(getWidth(), 66)) {
+            result |= DIGITAL_PAD_DIRECTION_RIGHT;
+        }
+        if (y > getPercent(getHeight(), 66)) {
+            result |= DIGITAL_PAD_DIRECTION_DOWN;
+        }
+        if (y < getPercent(getHeight(), 33)) {
+            result |= DIGITAL_PAD_DIRECTION_UP;
+        }
+        return result;
+    }
+
+    private static int withoutOpposites(int direction) {
+        int horizontal = DIGITAL_PAD_DIRECTION_LEFT | DIGITAL_PAD_DIRECTION_RIGHT;
+        int vertical = DIGITAL_PAD_DIRECTION_UP | DIGITAL_PAD_DIRECTION_DOWN;
+        if ((direction & horizontal) == horizontal) {
+            direction &= ~horizontal;
+        }
+        if ((direction & vertical) == vertical) {
+            direction &= ~vertical;
+        }
+        return direction;
+    }
+
+    @Override
+    protected boolean usesEveryFinger() {
+        return true;
+    }
+
     @Override
     public boolean onElementTouchEvent(MotionEvent event) {
         // get masked (not specific to a pointer) action
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_MOVE: {
+                int lifted = event.getActionMasked() == MotionEvent.ACTION_POINTER_UP ? event.getActionIndex() : -1;
                 direction = 0;
 
-                if (event.getX() < getPercent(getWidth(), 33)) {
-                    direction |= DIGITAL_PAD_DIRECTION_LEFT;
+                for (int i = 0; i < event.getPointerCount(); i++) {
+                    if (i != lifted) {
+                        direction |= directionAt(event.getX(i), event.getY(i));
+                    }
                 }
-                if (event.getX() > getPercent(getWidth(), 66)) {
-                    direction |= DIGITAL_PAD_DIRECTION_RIGHT;
-                }
-                if (event.getY() > getPercent(getHeight(), 66)) {
-                    direction |= DIGITAL_PAD_DIRECTION_DOWN;
-                }
-                if (event.getY() < getPercent(getHeight(), 33)) {
-                    direction |= DIGITAL_PAD_DIRECTION_UP;
-                }
+                direction = withoutOpposites(direction);
                 newDirectionCallback(direction);
                 invalidate();
 

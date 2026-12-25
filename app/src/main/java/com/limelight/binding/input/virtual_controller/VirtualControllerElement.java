@@ -229,11 +229,12 @@ public abstract class VirtualControllerElement extends View {
         // NB: We can get an additional pointer down if the user touches a non-StreamView area
         // while also touching an OSC control, even if that pointer down doesn't correspond to
         // an area of the OSC control.
-        if (event.getActionIndex() != 0) {
+        boolean active = virtualController.getControllerMode() == VirtualController.ControllerMode.Active;
+        if (event.getActionIndex() != 0 && !(active && usesEveryFinger())) {
             return true;
         }
 
-        if (virtualController.getControllerMode() == VirtualController.ControllerMode.Active) {
+        if (active) {
             return onElementTouchEvent(event);
         }
 
@@ -284,6 +285,10 @@ public abstract class VirtualControllerElement extends View {
             }
         }
         return true;
+    }
+
+    protected boolean usesEveryFinger() {
+        return false;
     }
 
     abstract protected void onElementDraw(Canvas canvas);

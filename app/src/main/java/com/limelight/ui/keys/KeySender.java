@@ -51,6 +51,8 @@ public class KeySender {
     private final Scheduler scheduler;
     private final SendQueue queue;
     private final LinkedHashSet<Integer> held = new LinkedHashSet<>();
+    private final LinkedHashSet<Integer> pressed = new LinkedHashSet<>();
+    private int pressedMods;
     private Listener listener;
     private ClipboardPaster paster;
     private List<SendQueue.Op> captured;
@@ -148,7 +150,7 @@ public class KeySender {
 
     private void release(int temp) {
         for (int bit : MOD_BITS) {
-            if ((temp & bit) != 0 && (wireMods & bit) != 0) {
+            if ((temp & ~pressedMods & bit) != 0 && (wireMods & bit) != 0) {
                 wireMods &= ~bit;
                 raw(KeyCodes.vkForModifierBit(bit), false, wireMods);
             }
@@ -236,6 +238,32 @@ public class KeySender {
             raw(vk, true, wireMods);
         }
         notifyChanged();
+    }
+
+    public void press(int vk) {
+        if (!host.isReady() || !pressed.add(vk)) {
+            return;
+        }
+        int bit = KeyCodes.modifierBit(vk);
+        if (bit != 0) {
+            pressedMods |= bit;
+            acquire(bit);
+        } else if (!held.contains(vk)) {
+            raw(vk, true, wireMods);
+        }
+    }
+
+    public void unpress(int vk) {
+        if (!pressed.remove(vk)) {
+            return;
+        }
+        int bit = KeyCodes.modifierBit(vk);
+        if (bit != 0) {
+            pressedMods &= ~bit;
+            release(bit & ~locked);
+        } else if (!held.contains(vk)) {
+            raw(vk, false, wireMods);
+        }
     }
 
     public void repeatBegin(int vk) {
@@ -384,12 +412,33 @@ public class KeySender {
         consumeOneShot();
     }
 
+    public void releaseHeld() {
+        repeatEnd();
+        for (int vk : held) {
+            if (!pressed.contains(vk)) {
+                raw(vk, false, wireMods);
+            }
+        }
+        held.clear();
+        oneShot = 0;
+        locked = 0;
+        release(wireMods);
+        notifyChanged();
+    }
+
     public void releaseAll() {
         repeatEnd();
         for (int vk : held) {
             raw(vk, false, wireMods);
         }
+        for (int vk : pressed) {
+            if (KeyCodes.modifierBit(vk) == 0 && !held.contains(vk)) {
+                raw(vk, false, wireMods);
+            }
+        }
         held.clear();
+        pressed.clear();
+        pressedMods = 0;
         for (int bit : MOD_BITS) {
             if ((wireMods & bit) != 0) {
                 wireMods &= ~bit;

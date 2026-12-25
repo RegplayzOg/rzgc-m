@@ -3,15 +3,18 @@ package com.limelight.ui.keys;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.DisplayCutout;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.RoundedCorner;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -30,25 +33,57 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
     private static final String PREFS_NAME = "FloatingKeys";
     private static final String PREF_BUTTON_FX = "button_fx";
     private static final String PREF_BUTTON_FY = "button_fy";
-    private static final String PREF_PANEL_FX = "panel_fx";
-    private static final String PREF_PANEL_FY = "panel_fy";
+    private static final String PREF_DOCK_TOP = "dock_top";
+    private static final int MAX_PANEL_DP = 720;
+    private static final int BUTTON_DP = 48;
+    private static final long KEYBOARD_GONE_MS = 150;
 
     private final Activity activity;
     private final View streamView;
     private final SharedPreferences prefs;
     private final KeySender sender;
-    private final FrameLayout overlay;
+    private final View overlay;
     private final ImageView button;
     private final KeysPanelView panel;
     private final float density;
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
+    private PanelActions actions;
     private boolean connected;
+    private boolean hidden;
     private boolean panelOpen;
+    private boolean dockTop;
+    private boolean typeRequested;
+    private boolean keysRequested;
     private int imeBottom;
+    private int coveredBottom;
+    private boolean buttonDragging;
     private final Rect safeInsets = new Rect();
-    private boolean panelDragged;
-    private float dragX;
-    private float dragY;
+
+    private final Runnable layoutTask = new Runnable() {
+        @Override
+        public void run() {
+            updateImeOverlap();
+            layoutOverlayChildren();
+        }
+    };
+    private final Runnable showKeyboard = new Runnable() {
+        @Override
+        public void run() {
+            InputMethodManager imm = inputMethodManager();
+            if (panelOpen && typeRequested && imm != null) {
+                imm.showSoftInput(panel.getInput(), 0);
+            }
+        }
+    };
+    private final Runnable keyboardGone = new Runnable() {
+        @Override
+        public void run() {
+            if (imeBottom == 0 && panelOpen) {
+                stopTyping();
+            }
+        }
+    };
 
     private static final class MainScheduler implements KeySender.Scheduler {
         private final Handler handler = new Handler(Looper.getMainLooper());
@@ -69,25 +104,24 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
         this.streamView = streamView;
         this.density = activity.getResources().getDisplayMetrics().density;
         this.prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        this.dockTop = prefs.getBoolean(PREF_DOCK_TOP, false);
         KeySender.Scheduler scheduler = new MainScheduler();
-        this.sender = new KeySender(host, scheduler);
+        ModifierUse use = new ModifierUse(host);
+        this.sender = new KeySender(use, scheduler);
 
-        overlay = new FrameLayout(activity) {
+        overlay = new View(activity) {
             @Override
             public boolean dispatchTouchEvent(MotionEvent event) {
-                boolean handled = super.dispatchTouchEvent(event);
-                if (!handled && panelOpen && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (panelOpen && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     panel.forgetSentText();
                 }
-                return handled;
+                return false;
             }
         };
-        overlay.setClipChildren(false);
-        overlay.setElevation(dp(16));
+        overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
-        panel = new KeysPanelView(activity, sender, scheduler, prefs, this);
+        panel = new KeysPanelView(activity, sender, scheduler, use, prefs, this);
         panel.setVisibility(View.GONE);
-        overlay.addView(panel, new FrameLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         button = new ImageView(activity);
         button.setImageResource(R.drawable.ic_floating_keys);
@@ -101,40 +135,26 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
         button.setBackground(bg);
         button.setClickable(true);
         button.setVisibility(View.GONE);
-        overlay.addView(button, new FrameLayout.LayoutParams(dp(48), dp(48)));
-
-        button.setOnTouchListener(new DragListener(button, new Runnable() {
+        button.setOnTouchListener(new DragListener());
+        button.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void run() {
+            public void onClick(View v) {
                 togglePanel();
             }
-        }, new Runnable() {
-            @Override
-            public void run() {
-                snapButton();
-            }
-        }));
-        panel.getDragHandle().setOnTouchListener(new DragListener(panel, null, new Runnable() {
-            @Override
-            public void run() {
-                savePanelPosition();
-            }
-        }));
+        });
 
         overlay.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 if (r - l != or - ol || b - t != ob - ot) {
-                    layoutOverlayChildren();
+                    handler.post(layoutTask);
                 }
             }
         });
         panel.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                if (r - l != or - ol || b - t != ob - ot) {
-                    positionPanel();
-                }
+                positionPanel();
             }
         });
         overlay.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
@@ -143,29 +163,28 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
                 updateImeOverlap();
             }
         });
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            overlay.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override
-                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        int bottom = insets.isVisible(WindowInsets.Type.ime())
-                                ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
-                        setImeBottom(Math.max(bottom, geometricImeOverlap()));
-                    }
-                    overlay.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            layoutOverlayChildren();
-                        }
-                    });
-                    return v.onApplyWindowInsets(insets);
+        overlay.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setImeBottom(Math.max(insetImeOverlap(insets), geometricImeOverlap()));
                 }
-            });
-        }
+                handler.post(layoutTask);
+                return v.onApplyWindowInsets(insets);
+            }
+        });
 
         ViewGroup content = activity.findViewById(android.R.id.content);
-        content.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        content.setMotionEventSplittingEnabled(true);
+        addLayer(content, overlay, 40, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        addLayer(content, panel, 41, dp(420), ViewGroup.LayoutParams.WRAP_CONTENT);
+        addLayer(content, button, 42, dp(BUTTON_DP), dp(BUTTON_DP));
+    }
+
+    private void addLayer(ViewGroup content, View view, int elevationDp, int width, int height) {
+        view.setOutlineProvider(null);
+        view.setElevation(dp(elevationDp));
+        content.addView(view, new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT));
     }
 
     private int dp(int v) {
@@ -176,26 +195,67 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
         sender.setClipboardPaster(paster);
     }
 
+    public void setActions(PanelActions newActions) {
+        actions = newActions;
+        panel.setActions(newActions);
+        if (newActions != null && coveredBottom != 0) {
+            newActions.onPanelAreaChanged(coveredBottom);
+        }
+    }
+
+    public void refreshActions() {
+        panel.refreshActions();
+    }
+
+    public boolean isPanelOpen() {
+        return panelOpen;
+    }
+
+    public KeySender getSender() {
+        return sender;
+    }
+
+    KeysPanelView getPanel() {
+        return panel;
+    }
+
+    View getButton() {
+        return button;
+    }
+
     public void onConnected() {
         connected = true;
-        button.setVisibility(View.VISIBLE);
+        updateButtonVisibility(true);
         layoutOverlayChildren();
     }
 
     public void onDisconnected() {
+        panel.cancelTouches();
         sender.releaseAll();
         closePanel();
         connected = false;
-        button.setVisibility(View.GONE);
-        updateGestureExclusion();
+        updateButtonVisibility(true);
+        excludeFromGestures(button.getX(), button.getY());
         sender.shutdown(300);
     }
 
     public void setHidden(boolean hidden) {
-        overlay.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        this.hidden = hidden;
+        if (hidden) {
+            panel.cancelTouches();
+        }
+        panel.setVisibility(panelOpen && !hidden ? View.VISIBLE : View.GONE);
+        updateButtonVisibility(true);
+        layoutOverlayChildren();
+        reportCovered();
+    }
+
+    private void updateButtonVisibility(boolean fits) {
+        button.setVisibility(!connected || hidden ? View.GONE : fits ? View.VISIBLE : View.INVISIBLE);
     }
 
     public void onPause() {
+        panel.cancelTouches();
         sender.releaseAll();
         closePanel();
     }
@@ -204,7 +264,7 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
         if (!panelOpen || event.getKeyCode() != KeyEvent.KEYCODE_BACK || isPointerOrGamepadBack(event)) {
             return false;
         }
-        if (event.getAction() == KeyEvent.ACTION_UP) {
+        if (event.getAction() == KeyEvent.ACTION_UP && !panel.goBack()) {
             closePanel();
         }
         return true;
@@ -229,6 +289,74 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
         closePanel();
     }
 
+    @Override
+    public void onTypeRequested() {
+        if (!panelOpen) {
+            return;
+        }
+        typeRequested = true;
+        keysRequested = false;
+        layoutOverlayChildren();
+        panel.getInput().requestFocus();
+        handler.removeCallbacks(showKeyboard);
+        handler.post(showKeyboard);
+    }
+
+    @Override
+    public void onKeysRequested() {
+        hideKeyboard();
+        if (imeBottom == 0) {
+            stopTyping();
+        } else {
+            keysRequested = true;
+        }
+    }
+
+    @Override
+    public void onDockRequested(boolean top) {
+        dockTop = top;
+        prefs.edit().putBoolean(PREF_DOCK_TOP, top).apply();
+        layoutOverlayChildren();
+    }
+
+    @Override
+    public void onReleaseRequested() {
+        panel.cancelTouches();
+        panel.forgetSentText();
+        sender.releaseHeld();
+    }
+
+    @Override
+    public void onShapeChanged() {
+        layoutOverlayChildren();
+    }
+
+    private void stopTyping() {
+        typeRequested = false;
+        keysRequested = false;
+        focusStream();
+        layoutOverlayChildren();
+    }
+
+    private void focusStream() {
+        panel.getInput().clearFocus();
+        if (!streamView.hasFocus()) {
+            streamView.requestFocus();
+        }
+    }
+
+    private InputMethodManager inputMethodManager() {
+        return (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+    }
+
+    private void hideKeyboard() {
+        handler.removeCallbacks(showKeyboard);
+        InputMethodManager imm = inputMethodManager();
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(overlay.getWindowToken(), 0);
+        }
+    }
+
     private void togglePanel() {
         if (panelOpen) {
             closePanel();
@@ -238,31 +366,35 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
     }
 
     private void openPanel() {
+        if (actions != null) {
+            actions.onPanelOpened();
+        }
         panelOpen = true;
-        panel.setVisibility(View.VISIBLE);
+        typeRequested = false;
+        keysRequested = false;
+        panel.refreshActions();
+        panel.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        updateImeOverlap();
         layoutOverlayChildren();
-        panel.bringToFront();
-        button.bringToFront();
         overlay.requestApplyInsets();
     }
 
     private void closePanel() {
-        sender.releaseAll();
         boolean wasOpen = panelOpen;
+        panel.cancelTouches();
+        sender.releaseHeld();
         panelOpen = false;
+        typeRequested = false;
+        keysRequested = false;
         panel.setVisibility(View.GONE);
         if (wasOpen) {
-            InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.hideSoftInputFromWindow(panel.getInput().getWindowToken(), 0);
-            }
+            hideKeyboard();
         }
         panel.onClosed();
-        panel.getInput().clearFocus();
-        if (!streamView.hasFocus()) {
-            streamView.requestFocus();
-        }
-        setImeBottom(0);
+        focusStream();
+        layoutOverlayChildren();
+        reportCovered();
+        handler.postDelayed(layoutTask, 300);
     }
 
     private int overlayWidth() {
@@ -278,108 +410,152 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
             return;
         }
         updateSafeInsets();
-        positionButton();
         if (panelOpen) {
-            int width = Math.min(overlayWidth() - safeInsets.left - safeInsets.right - dp(16), dp(520));
+            int width = Math.min(overlayWidth() - safeInsets.left - safeInsets.right, dp(MAX_PANEL_DP));
             ViewGroup.LayoutParams lp = panel.getLayoutParams();
             if (lp.width != width) {
                 lp.width = width;
                 panel.setLayoutParams(lp);
             }
-            updatePanelHeightLimit();
-            positionPanel();
+            panel.arrange(width, lowestVisible() - safeInsets.top, typeRequested || imeBottom > 0,
+                    dockTop, cornerPadding(panelX(width)));
+            if (!panel.isLayoutRequested()) {
+                positionPanel();
+            }
         }
+        positionButton();
     }
 
-    private void updatePanelHeightLimit() {
-        panel.setMaxContentHeight(overlayHeight() - safeInsets.top
-                - Math.max(imeBottom, safeInsets.bottom) - dp(12));
+    private int lowestVisible() {
+        return overlayHeight() - Math.max(imeBottom, safeInsets.bottom);
+    }
+
+    private float panelX(int width) {
+        return safeInsets.left + (overlayWidth() - safeInsets.left - safeInsets.right - width) / 2f;
     }
 
     private void updateSafeInsets() {
         safeInsets.setEmpty();
+        WindowInsets root = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? overlay.getRootWindowInsets() : null;
+        if (root == null) {
+            return;
+        }
+        Rect edges = new Rect();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Insets bars = root.getInsets(WindowInsets.Type.navigationBars());
+            edges.set(bars.left, 0, bars.right, bars.bottom);
+        } else {
+            int bottom = root.getSystemWindowInsetBottom();
+            edges.set(root.getSystemWindowInsetLeft(), 0, root.getSystemWindowInsetRight(),
+                    bottom <= dp(64) ? bottom : 0);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            WindowInsets root = overlay.getRootWindowInsets();
-            DisplayCutout cutout = root != null ? root.getDisplayCutout() : null;
+            DisplayCutout cutout = root.getDisplayCutout();
             if (cutout != null) {
-                safeInsets.set(cutout.getSafeInsetLeft(), cutout.getSafeInsetTop(),
-                        cutout.getSafeInsetRight(), cutout.getSafeInsetBottom());
+                edges.set(Math.max(edges.left, cutout.getSafeInsetLeft()), cutout.getSafeInsetTop(),
+                        Math.max(edges.right, cutout.getSafeInsetRight()),
+                        Math.max(edges.bottom, cutout.getSafeInsetBottom()));
             }
         }
+        Rect margins = windowMargins();
+        safeInsets.set(Math.max(0, edges.left - margins.left), Math.max(0, edges.top - margins.top),
+                Math.max(0, edges.right - margins.right), Math.max(0, edges.bottom - margins.bottom));
+    }
+
+    private Rect windowMargins() {
+        int[] at = new int[2];
+        overlay.getLocationInWindow(at);
+        View root = overlay.getRootView();
+        return new Rect(at[0], at[1], Math.max(0, root.getWidth() - at[0] - overlay.getWidth()),
+                Math.max(0, root.getHeight() - at[1] - overlay.getHeight()));
+    }
+
+    private int cornerPadding(float x) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || (!dockTop && imeBottom > 0)) {
+            return 0;
+        }
+        WindowInsets root = overlay.getRootWindowInsets();
+        RoundedCorner corner = root == null ? null : root.getRoundedCorner(
+                dockTop ? RoundedCorner.POSITION_TOP_LEFT : RoundedCorner.POSITION_BOTTOM_LEFT);
+        int edge = dockTop ? safeInsets.top : safeInsets.bottom;
+        if (corner == null || edge > 0 || x >= corner.getRadius()) {
+            return 0;
+        }
+        return Math.min(dp(10), Math.round(corner.getRadius() * 0.3f));
     }
 
     private float buttonX(float x) {
-        return PanelGeometry.within(x, dp(48), overlayWidth(), safeInsets.left, safeInsets.right, dp(4));
+        return PanelGeometry.within(x, dp(BUTTON_DP), overlayWidth(), safeInsets.left, safeInsets.right, dp(4));
     }
 
     private float buttonY(float y) {
-        return PanelGeometry.within(y, dp(48), overlayHeight(), safeInsets.top, safeInsets.bottom, dp(4));
+        return PanelGeometry.within(y, dp(BUTTON_DP), overlayHeight(), safeInsets.top, safeInsets.bottom, dp(4));
     }
 
     private void positionButton() {
-        int bw = dp(48);
+        int bw = dp(BUTTON_DP);
         float fx = prefs.getFloat(PREF_BUTTON_FX, 1f);
         float fy = prefs.getFloat(PREF_BUTTON_FY, 0.35f);
         float x = buttonX(fx * Math.max(0, overlayWidth() - bw));
-        float y = buttonY(fy * Math.max(0, overlayHeight() - bw));
+        float y = clearOfPanel(x, buttonY(fy * Math.max(0, overlayHeight() - bw)));
+        updateButtonVisibility(y >= 0);
+        if (buttonDragging || y < 0) {
+            return;
+        }
         button.setX(x);
         button.setY(y);
         excludeFromGestures(x, y);
+    }
+
+    private float clearOfPanel(float x, float y) {
+        int size = dp(BUTTON_DP);
+        float free = Math.min(y, Math.max(safeInsets.top, lowestVisible() - size));
+        if (!panelOpen || x + size <= panel.getX() || x >= panel.getX() + panel.getWidth()) {
+            return free;
+        }
+        return PanelGeometry.besidePanel(free, size, dockTop, panel.getY(), panel.getY() + panel.getHeight(),
+                safeInsets.top, lowestVisible(), dp(4));
     }
 
     private void excludeFromGestures(float x, float y) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             List<Rect> rects = new ArrayList<>();
             if (connected) {
-                rects.add(new Rect((int) x, (int) y, (int) x + dp(48), (int) y + dp(48)));
+                rects.add(new Rect((int) x, (int) y, (int) x + dp(BUTTON_DP), (int) y + dp(BUTTON_DP)));
             }
             overlay.setSystemGestureExclusionRects(rects);
         }
-    }
-
-    private void updateGestureExclusion() {
-        excludeFromGestures(button.getX(), button.getY());
-    }
-
-    private float panelX(float x) {
-        return PanelGeometry.within(x, panel.getWidth(), overlayWidth(), safeInsets.left, safeInsets.right, 0);
-    }
-
-    private float panelY(float y) {
-        return PanelGeometry.panelY(y, panel.getHeight(), overlayHeight(), safeInsets.top, safeInsets.bottom,
-                imeBottom, dp(4));
     }
 
     private void positionPanel() {
         if (!panelOpen || overlayWidth() <= 0) {
             return;
         }
-        int pw = panel.getWidth();
-        int ph = panel.getHeight();
-        float fx = prefs.getFloat(PREF_PANEL_FX, -1f);
-        float fy = prefs.getFloat(PREF_PANEL_FY, -1f);
-        float x = fx < 0 ? (overlayWidth() - pw) / 2f : fx * Math.max(0, overlayWidth() - pw);
-        float y = fy < 0 ? dp(8) : fy * Math.max(0, overlayHeight() - ph);
-        if (panelDragged) {
-            x = dragX;
-            y = dragY;
-        }
-        panel.setX(panelX(x));
-        panel.setY(panelY(y));
+        panel.setX(panelX(panel.getWidth()));
+        panel.setY(PanelGeometry.dockedY(dockTop, panel.getHeight(), overlayHeight(),
+                safeInsets.top, safeInsets.bottom, imeBottom));
+        positionButton();
+        reportCovered();
     }
 
-    private void savePanelPosition() {
-        float rx = Math.max(1, overlayWidth() - panel.getWidth());
-        float ry = Math.max(1, overlayHeight() - panel.getHeight());
-        prefs.edit()
-                .putFloat(PREF_PANEL_FX, PanelGeometry.clamp(dragX / rx, 0f, 1f))
-                .putFloat(PREF_PANEL_FY, PanelGeometry.clamp(dragY / ry, 0f, 1f))
-                .apply();
-        panelDragged = false;
+    private void reportCovered() {
+        int covered = imeBottom;
+        if (panelOpen && !dockTop) {
+            covered = Math.max(covered, overlayHeight() - Math.round(panel.getY()));
+        }
+        if (hidden) {
+            covered = 0;
+        }
+        if (covered != coveredBottom) {
+            coveredBottom = covered;
+            if (actions != null) {
+                actions.onPanelAreaChanged(covered);
+            }
+        }
     }
 
     private void snapButton() {
-        int bw = dp(48);
+        int bw = dp(BUTTON_DP);
         float maxX = Math.max(0, overlayWidth() - bw);
         boolean right = button.getX() + bw / 2f >= overlayWidth() / 2f;
         float targetX = buttonX(right ? maxX : 0);
@@ -404,18 +580,26 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
         return overlap > dp(80) ? overlap : 0;
     }
 
-    private void updateImeOverlap() {
-        if (!panelOpen) {
-            return;
+    private int insetImeOverlap(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || insets == null
+                || !insets.isVisible(WindowInsets.Type.ime())) {
+            return 0;
         }
-        int geo = geometricImeOverlap();
+        return Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom - windowMargins().bottom);
+    }
+
+    int measureImeOverlap() {
+        int overlap = geometricImeOverlap();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowInsets root = overlay.getRootWindowInsets();
-            if (root != null && root.isVisible(WindowInsets.Type.ime())) {
-                geo = Math.max(geo, root.getInsets(WindowInsets.Type.ime()).bottom);
-            }
+            overlap = Math.max(overlap, insetImeOverlap(overlay.getRootWindowInsets()));
         }
-        setImeBottom(geo);
+        return overlap;
+    }
+
+    void updateImeOverlap() {
+        if (overlayWidth() > 0) {
+            setImeBottom(measureImeOverlap());
+        }
     }
 
     private void setImeBottom(int value) {
@@ -423,30 +607,28 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
             return;
         }
         imeBottom = value;
-        if (panelOpen) {
-            updatePanelHeightLimit();
-            positionPanel();
+        handler.removeCallbacks(keyboardGone);
+        if (value == 0 && panelOpen) {
+            if (keysRequested) {
+                stopTyping();
+                return;
+            }
+            typeRequested = true;
+            handler.postDelayed(keyboardGone, KEYBOARD_GONE_MS);
+        }
+        layoutOverlayChildren();
+        if (!panelOpen) {
+            reportCovered();
         }
     }
 
     private final class DragListener implements View.OnTouchListener {
-        private final View target;
-        private final Runnable onTap;
-        private final Runnable onDragEnd;
-        private final int slop;
+        private final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
         private float downRawX;
         private float downRawY;
         private float startX;
         private float startY;
-        private boolean dragging;
         private int pointerId = -1;
-
-        DragListener(View target, Runnable onTap, Runnable onDragEnd) {
-            this.target = target;
-            this.onTap = onTap;
-            this.onDragEnd = onDragEnd;
-            this.slop = ViewConfiguration.get(activity).getScaledTouchSlop();
-        }
 
         @Override
         public boolean onTouch(View v, MotionEvent e) {
@@ -455,60 +637,59 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
                     pointerId = e.getPointerId(0);
                     downRawX = e.getRawX();
                     downRawY = e.getRawY();
-                    startX = target.getX();
-                    startY = target.getY();
-                    dragging = false;
-                    target.animate().cancel();
+                    startX = button.getX();
+                    startY = button.getY();
+                    buttonDragging = false;
+                    button.animate().cancel();
                     v.setPressed(true);
                     return true;
-                case MotionEvent.ACTION_MOVE: {
-                    if (e.getPointerId(0) != pointerId) {
-                        return true;
-                    }
-                    float dx = e.getRawX() - downRawX;
-                    float dy = e.getRawY() - downRawY;
-                    if (!dragging && Math.hypot(dx, dy) > slop) {
-                        dragging = true;
-                        if (v.getParent() != null) {
-                            v.getParent().requestDisallowInterceptTouchEvent(true);
-                        }
-                        if (target == panel) {
-                            panelDragged = true;
-                            dragX = startX;
-                            dragY = startY;
-                        }
-                    }
-                    if (dragging) {
-                        if (target == panel) {
-                            dragX = panelX(startX + dx);
-                            dragY = PanelGeometry.panelY(startY + dy, panel.getHeight(), overlayHeight(),
-                                    safeInsets.top, safeInsets.bottom, 0, 0);
-                            positionPanel();
-                        } else {
-                            target.setX(buttonX(startX + dx));
-                            target.setY(buttonY(startY + dy));
-                        }
+                case MotionEvent.ACTION_MOVE:
+                    if (e.getPointerId(0) == pointerId) {
+                        drag(e.getRawX() - downRawX, e.getRawY() - downRawY);
                     }
                     return true;
-                }
-                case MotionEvent.ACTION_UP:
-                    v.setPressed(false);
-                    if (dragging) {
-                        onDragEnd.run();
-                    } else if (onTap != null) {
-                        onTap.run();
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (e.getPointerId(e.getActionIndex()) == pointerId) {
+                        finish(true);
                     }
-                    dragging = false;
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    finish(true);
                     return true;
                 case MotionEvent.ACTION_CANCEL:
-                    v.setPressed(false);
-                    if (dragging) {
-                        onDragEnd.run();
-                    }
-                    dragging = false;
+                    finish(false);
                     return true;
                 default:
                     return true;
+            }
+        }
+
+        private void drag(float dx, float dy) {
+            if (!buttonDragging && Math.hypot(dx, dy) > slop) {
+                buttonDragging = true;
+            }
+            if (!buttonDragging) {
+                return;
+            }
+            float x = buttonX(startX + dx);
+            float y = clearOfPanel(x, buttonY(startY + dy));
+            if (y >= 0) {
+                button.setX(x);
+                button.setY(y);
+            }
+        }
+
+        private void finish(boolean tapAllowed) {
+            if (pointerId < 0) {
+                return;
+            }
+            pointerId = -1;
+            button.setPressed(false);
+            if (buttonDragging) {
+                buttonDragging = false;
+                snapButton();
+            } else if (tapAllowed) {
+                button.performClick();
             }
         }
     }

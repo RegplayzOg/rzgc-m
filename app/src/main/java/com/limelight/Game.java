@@ -35,6 +35,9 @@ import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
 import com.limelight.ui.keys.FloatingKeysController;
 import com.limelight.ui.keys.KeySender;
+import com.limelight.ui.keys.PanelActions;
+import com.limelight.ui.pad.GamePadController;
+import com.limelight.ui.zoom.ZoomController;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
@@ -144,6 +147,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private int specialKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private StreamView streamView;
     private FloatingKeysController floatingKeys;
+    private GamePadController pad;
+    private ZoomController zoom;
+    private SharedPreferences padPrefs;
+    private final RelativeTouchContext[] padTouchContextMap = new RelativeTouchContext[2];
+    private float lookX;
+    private float lookY;
     private AndroidClipboard clipboard;
     private static final Set<String> clipboardNoticeHosts = new HashSet<>();
     private long lastAbsTouchUpTime = 0;
@@ -267,6 +276,34 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     return conn != null ? conn.offerUtf8Text(text) : 0;
                 }
             });
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        }
+
+        zoom = new ZoomController(this, streamView, (FrameLayout) streamView.getParent(),
+                new ZoomController.Listener() {
+                    @Override
+                    public void onViewGestureStarted() {
+                        cancelTouches();
+                    }
+
+                    @Override
+                    public void onZoomChanged() {
+                        if (floatingKeys != null && floatingKeys.isPanelOpen()) {
+                            floatingKeys.refreshActions();
+                        }
+                    }
+                },
+                new ZoomController.CursorHost() {
+                    @Override
+                    public void moveCursor(int x, int y, int width, int height) {
+                        conn.sendMousePosition((short) x, (short) y, (short) width, (short) height);
+                    }
+                });
+        if (floatingKeys != null) {
+            createGamePad();
         }
 
         // Listen for touch events on the background touch view to enable trackpad mode
@@ -529,11 +566,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
             }
             else {
-                touchContextMap[i] = new RelativeTouchContext(conn, i,
+                RelativeTouchContext context = new RelativeTouchContext(conn, i,
                         REFERENCE_HORIZ_RES, REFERENCE_VERT_RES,
                         streamView, prefConfig);
+                context.setCursorMover(new RelativeTouchContext.CursorMover() {
+                    @Override
+                    public boolean moveCursor(int dx, int dy) {
+                        return zoom.moveCursor(dx, dy);
+                    }
+                });
+                touchContextMap[i] = context;
             }
+            padTouchContextMap[i] = new RelativeTouchContext(conn, i,
+                    REFERENCE_HORIZ_RES, REFERENCE_VERT_RES,
+                    streamView, prefConfig);
         }
+        applyLookSpeed();
 
         if (prefConfig.onscreenController) {
             // create virtual onscreen controller
@@ -541,8 +589,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     (FrameLayout)streamView.getParent(),
                     this);
             virtualController.refreshLayout();
-            virtualController.show();
         }
+        updateControllers();
 
         if (prefConfig.usbDriver) {
             // Start the USB driver
@@ -564,6 +612,190 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // The connection will be started when the surface gets created
         streamView.getHolder().addCallback(this);
+    }
+
+    private void createGamePad() {
+        padPrefs = getSharedPreferences("GamePad", MODE_PRIVATE);
+        pad = new GamePadController(this, (FrameLayout) streamView.getParent(), new GamePadController.Host() {
+            @Override
+            public void onPadKey(int vk, boolean down) {
+                if (down) {
+                    floatingKeys.getSender().press(vk);
+                }
+                else {
+                    floatingKeys.getSender().unpress(vk);
+                }
+            }
+
+            @Override
+            public void onPadMouseButton(byte button, boolean down) {
+                if (conn == null) {
+                    return;
+                }
+                if (down) {
+                    conn.sendMouseButtonDown(button);
+                }
+                else {
+                    conn.sendMouseButtonUp(button);
+                }
+            }
+
+            @Override
+            public void onPadWheel(int steps) {
+                if (conn != null) {
+                    conn.sendMouseScroll((byte) steps);
+                }
+            }
+
+            @Override
+            public void onPadLook(float dx, float dy) {
+                if (conn == null || streamView.getWidth() == 0 || streamView.getHeight() == 0) {
+                    return;
+                }
+                float speed = getLookSpeedPercent() / 100f;
+                lookX += dx * speed * REFERENCE_HORIZ_RES / streamView.getWidth();
+                lookY += dy * speed * REFERENCE_VERT_RES / streamView.getHeight();
+                short moveX = (short) lookX;
+                short moveY = (short) lookY;
+                if (moveX != 0 || moveY != 0) {
+                    lookX -= moveX;
+                    lookY -= moveY;
+                    conn.sendMouseMove(moveX, moveY);
+                }
+            }
+        });
+        pad.setListener(new GamePadController.Listener() {
+            @Override
+            public void onPadStateChanged() {
+                cancelTouches();
+                updateControllers();
+                floatingKeys.refreshActions();
+            }
+        });
+        floatingKeys.setActions(new PanelActions() {
+            @Override
+            public boolean isPadOn() {
+                return pad.isOn();
+            }
+
+            @Override
+            public void setPadOn(boolean on) {
+                pad.setOn(on);
+            }
+
+            @Override
+            public void editPad() {
+                pad.startEditing();
+            }
+
+            @Override
+            public int getPadOpacity() {
+                return pad.getOpacity();
+            }
+
+            @Override
+            public void setPadOpacity(int percent) {
+                pad.setOpacity(percent);
+            }
+
+            @Override
+            public int getLookSpeed() {
+                return getLookSpeedPercent();
+            }
+
+            @Override
+            public void setLookSpeed(int percent) {
+                padPrefs.edit().putInt("look_speed", percent).apply();
+                applyLookSpeed();
+            }
+
+            @Override
+            public boolean isZoomSupported() {
+                return ZoomController.isSupported();
+            }
+
+            @Override
+            public float getZoom() {
+                return zoom.getZoom();
+            }
+
+            @Override
+            public void resetZoom() {
+                zoom.resetZoom();
+            }
+
+            @Override
+            public boolean isZoomLocked() {
+                return zoom.isLocked();
+            }
+
+            @Override
+            public void setZoomLocked(boolean locked) {
+                zoom.setLocked(locked);
+            }
+
+            @Override
+            public void onPanelOpened() {
+                pad.releaseAll();
+            }
+
+            @Override
+            public void onPanelAreaChanged(int coveredBottomPx) {
+                zoom.setCovered(coveredBottomPx);
+            }
+        });
+    }
+
+    private int getLookSpeedPercent() {
+        return Math.max(25, Math.min(300, padPrefs.getInt("look_speed", 100)));
+    }
+
+    private void applyLookSpeed() {
+        for (RelativeTouchContext context : padTouchContextMap) {
+            if (context != null) {
+                context.setGameSpeed(padPrefs != null ? getLookSpeedPercent() / 100f : 1f);
+            }
+        }
+    }
+
+    private boolean isPadOn() {
+        return pad != null && pad.isOn();
+    }
+
+    private TouchContext[] activeTouchContexts() {
+        return isPadOn() ? padTouchContextMap : touchContextMap;
+    }
+
+    private void cancelTouches() {
+        cancelTouches(touchContextMap);
+        cancelTouches(padTouchContextMap);
+    }
+
+    private static void cancelTouches(TouchContext[] contexts) {
+        for (TouchContext context : contexts) {
+            if (context != null) {
+                context.cancelTouch();
+                context.setPointerCount(0);
+            }
+        }
+    }
+
+    private void updateControllers() {
+        if (virtualController != null) {
+            if (isPadOn() || isHidingOverlays) {
+                virtualController.hide();
+            }
+            else {
+                virtualController.show();
+            }
+        }
+        if (pad != null) {
+            pad.setHidden(isHidingOverlays);
+        }
+        if (zoom != null) {
+            zoom.setHidden(isHidingOverlays);
+            zoom.setGameMode(isPadOn() || virtualController != null);
+        }
     }
 
     private void setPreferredOrientationForCurrentDisplay() {
@@ -616,6 +848,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // Refresh layout of OSC for possible new screen size
             virtualController.refreshLayout();
         }
+        updateControllers();
 
         // Hide on-screen overlays in PiP mode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -625,10 +858,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 if (floatingKeys != null) {
                     floatingKeys.setHidden(true);
                 }
-
-                if (virtualController != null) {
-                    virtualController.hide();
-                }
+                updateControllers();
 
                 performanceOverlayView.setVisibility(View.GONE);
                 notificationOverlayView.setVisibility(View.GONE);
@@ -647,10 +877,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 if (floatingKeys != null) {
                     floatingKeys.setHidden(false);
                 }
-
-                if (virtualController != null) {
-                    virtualController.show();
-                }
+                updateControllers();
 
                 if (prefConfig.enablePerfOverlay) {
                     performanceOverlayView.setVisibility(View.VISIBLE);
@@ -1166,6 +1393,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (pad != null && pad.isEditing() && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                pad.handleBack();
+            }
+            return true;
+        }
         if (floatingKeys != null && floatingKeys.handleBack(event)) {
             return true;
         }
@@ -1174,6 +1407,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onPause() {
+        if (pad != null) {
+            pad.releaseAll();
+        }
         if (floatingKeys != null) {
             floatingKeys.onPause();
         }
@@ -1607,8 +1843,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private TouchContext getTouchContext(int actionIndex)
     {
-        if (actionIndex < touchContextMap.length) {
-            return touchContextMap[actionIndex];
+        TouchContext[] contexts = activeTouchContexts();
+        if (actionIndex < contexts.length) {
+            return contexts[actionIndex];
         }
         else {
             return null;
@@ -1670,8 +1907,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // For the containing background view, we must subtract the origin
         // of the StreamView to get video-relative coordinates.
         if (view != streamView) {
-            normalizedX -= streamView.getX();
-            normalizedY -= streamView.getY();
+            normalizedX = (normalizedX - streamView.getX()) / streamView.getScaleX();
+            normalizedY = (normalizedY - streamView.getY()) / streamView.getScaleY();
         }
 
         normalizedX = Math.max(normalizedX, 0.0f);
@@ -2118,10 +2355,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     return true;
                 }
 
+                if (pad != null && pad.isEditing()) {
+                    return true;
+                }
+
+                if (view != streamView && zoom.onTouch(event)) {
+                    return true;
+                }
+
+                boolean trackpad = prefConfig.touchscreenTrackpad || isPadOn();
+                TouchContext[] touchContexts = activeTouchContexts();
+
                 // If this is the parent view, we'll offset our coordinates to appear as if they
                 // are relative to the StreamView like our StreamView touch events are.
                 float xOffset, yOffset;
-                if (view != streamView && !prefConfig.touchscreenTrackpad) {
+                float touchScale = view != streamView && !trackpad ? streamView.getScaleX() : 1.f;
+                if (view != streamView && !trackpad) {
                     xOffset = -streamView.getX();
                     yOffset = -streamView.getY();
                 }
@@ -2132,8 +2381,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 int actionIndex = event.getActionIndex();
 
-                int eventX = (int)(event.getX(actionIndex) + xOffset);
-                int eventY = (int)(event.getY(actionIndex) + yOffset);
+                int eventX = (int)((event.getX(actionIndex) + xOffset) / touchScale);
+                int eventY = (int)((event.getY(actionIndex) + yOffset) / touchScale);
 
                 // Special handling for 3 finger gesture
                 if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN &&
@@ -2143,7 +2392,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                     // Cancel the first and second touches to avoid
                     // erroneous events
-                    for (TouchContext aTouchContext : touchContextMap) {
+                    for (TouchContext aTouchContext : touchContexts) {
                         aTouchContext.cancelTouch();
                     }
 
@@ -2168,8 +2417,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 {
                 case MotionEvent.ACTION_POINTER_DOWN:
                 case MotionEvent.ACTION_DOWN:
-                    for (TouchContext touchContext : touchContextMap) {
+                    for (TouchContext touchContext : touchContexts) {
                         touchContext.setPointerCount(event.getPointerCount());
+                    }
+                    if (!trackpad && actionIndex == 0) {
+                        zoom.noteTap(eventY);
                     }
                     context.touchDownEvent(eventX, eventY, event.getEventTime(), true);
                     break;
@@ -2192,14 +2444,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         context.touchUpEvent(eventX, eventY, event.getEventTime());
                     }
 
-                    for (TouchContext touchContext : touchContextMap) {
+                    for (TouchContext touchContext : touchContexts) {
                         touchContext.setPointerCount(event.getPointerCount() - 1);
                     }
                     if (actionIndex == 0 && event.getPointerCount() > 1 && !context.isCancelled()) {
                         // The original secondary touch now becomes primary
                         context.touchDownEvent(
-                                (int)(event.getX(1) + xOffset),
-                                (int)(event.getY(1) + yOffset),
+                                (int)((event.getX(1) + xOffset) / touchScale),
+                                (int)((event.getY(1) + yOffset) / touchScale),
                                 event.getEventTime(), false);
                     }
                     break;
@@ -2209,30 +2461,30 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                     // First process the historical events
                     for (int i = 0; i < event.getHistorySize(); i++) {
-                        for (TouchContext aTouchContextMap : touchContextMap) {
+                        for (TouchContext aTouchContextMap : touchContexts) {
                             if (aTouchContextMap.getActionIndex() < event.getPointerCount())
                             {
                                 aTouchContextMap.touchMoveEvent(
-                                        (int)(event.getHistoricalX(aTouchContextMap.getActionIndex(), i) + xOffset),
-                                        (int)(event.getHistoricalY(aTouchContextMap.getActionIndex(), i) + yOffset),
+                                        (int)((event.getHistoricalX(aTouchContextMap.getActionIndex(), i) + xOffset) / touchScale),
+                                        (int)((event.getHistoricalY(aTouchContextMap.getActionIndex(), i) + yOffset) / touchScale),
                                         event.getHistoricalEventTime(i));
                             }
                         }
                     }
 
                     // Now process the current values
-                    for (TouchContext aTouchContextMap : touchContextMap) {
+                    for (TouchContext aTouchContextMap : touchContexts) {
                         if (aTouchContextMap.getActionIndex() < event.getPointerCount())
                         {
                             aTouchContextMap.touchMoveEvent(
-                                    (int)(event.getX(aTouchContextMap.getActionIndex()) + xOffset),
-                                    (int)(event.getY(aTouchContextMap.getActionIndex()) + yOffset),
+                                    (int)((event.getX(aTouchContextMap.getActionIndex()) + xOffset) / touchScale),
+                                    (int)((event.getY(aTouchContextMap.getActionIndex()) + yOffset) / touchScale),
                                     event.getEventTime());
                         }
                     }
                     break;
                 case MotionEvent.ACTION_CANCEL:
-                    for (TouchContext aTouchContext : touchContextMap) {
+                    for (TouchContext aTouchContext : touchContexts) {
                         aTouchContext.cancelTouch();
                         aTouchContext.setPointerCount(0);
                     }
@@ -2273,8 +2525,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         else {
             // For the containing background view, we must subtract the origin
             // of the StreamView to get video-relative coordinates.
-            eventX = event.getX(0) - streamView.getX();
-            eventY = event.getY(0) - streamView.getY();
+            eventX = (event.getX(0) - streamView.getX()) / streamView.getScaleX();
+            eventY = (event.getY(0) - streamView.getY()) / streamView.getScaleY();
         }
 
         if (event.getPointerCount() == 1 && event.getActionIndex() == 0 &&
@@ -2350,6 +2602,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void stopConnection() {
         if (connecting || connected) {
+            if (pad != null) {
+                pad.setConnected(false);
+            }
             if (floatingKeys != null) {
                 floatingKeys.onDisconnected();
             }
@@ -2548,6 +2803,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 if (floatingKeys != null) {
                     floatingKeys.onConnected();
+                }
+                if (pad != null) {
+                    pad.setConnected(true);
                 }
                 if (clipboard != null) {
                     ClipboardSync sync = conn.startClipboardSync();

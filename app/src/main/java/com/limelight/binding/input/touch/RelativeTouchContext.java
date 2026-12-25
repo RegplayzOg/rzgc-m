@@ -30,6 +30,13 @@ public class RelativeTouchContext implements TouchContext {
     private final View targetView;
     private final PreferenceConfiguration prefConfig;
     private final Handler handler;
+    private CursorMover cursorMover;
+    private float gameSpeed;
+    private double pendingX, pendingY;
+
+    public interface CursorMover {
+        boolean moveCursor(int dx, int dy);
+    }
 
     private final Runnable dragTimerRunnable = new Runnable() {
         @Override
@@ -104,6 +111,26 @@ public class RelativeTouchContext implements TouchContext {
         this.handler = new Handler(Looper.getMainLooper());
     }
 
+    public void setCursorMover(CursorMover cursorMover) {
+        this.cursorMover = cursorMover;
+    }
+
+    public void setGameSpeed(float gameSpeed) {
+        this.gameSpeed = gameSpeed;
+    }
+
+    private void moveInGame(int deltaX, int deltaY) {
+        pendingX += deltaX * xFactor * gameSpeed;
+        pendingY += deltaY * yFactor * gameSpeed;
+        short moveX = (short) pendingX;
+        short moveY = (short) pendingY;
+        if (moveX != 0 || moveY != 0) {
+            pendingX -= moveX;
+            pendingY -= moveY;
+            conn.sendMouseMove(moveX, moveY);
+        }
+    }
+
     @Override
     public int getActionIndex()
     {
@@ -160,6 +187,7 @@ public class RelativeTouchContext implements TouchContext {
             originalTouchTime = eventTime;
             cancelled = confirmedDrag = confirmedMove = confirmedScroll = false;
             distanceMoved = 0;
+            pendingX = pendingY = 0;
 
             if (actionIndex == 0) {
                 // Start the timer for engaging a drag
@@ -253,6 +281,21 @@ public class RelativeTouchContext implements TouchContext {
             if (actionIndex == 0) {
                 int deltaX = eventX - lastTouchX;
                 int deltaY = eventY - lastTouchY;
+
+                if (pointerCount != 2) {
+                    boolean moved = gameSpeed > 0;
+                    if (moved) {
+                        moveInGame(deltaX, deltaY);
+                    }
+                    else if (cursorMover != null) {
+                        moved = cursorMover.moveCursor(deltaX, deltaY);
+                    }
+                    if (moved) {
+                        lastTouchX = eventX;
+                        lastTouchY = eventY;
+                        return true;
+                    }
+                }
 
                 // Scale the deltas based on the factors passed to our constructor
                 deltaX = (int) Math.round((double) Math.abs(deltaX) * xFactor);

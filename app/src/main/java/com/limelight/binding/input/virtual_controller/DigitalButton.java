@@ -41,6 +41,8 @@ public class DigitalButton extends VirtualControllerElement {
         void onRelease();
     }
 
+    private static final float THUMB_MARGIN_DP = 8;
+
     private List<DigitalButtonListener> listeners = new ArrayList<>();
     private String text = "";
     private int icon = -1;
@@ -57,15 +59,18 @@ public class DigitalButton extends VirtualControllerElement {
 
     private int layer;
     private DigitalButton movingButton = null;
+    private boolean heldDirectly;
 
     boolean inRange(float x, float y) {
-        return (this.getX() < x && this.getX() + this.getWidth() > x) &&
-                (this.getY() < y && this.getY() + this.getHeight() > y);
+        float margin = THUMB_MARGIN_DP * getResources().getDisplayMetrics().density;
+        float outsideX = Math.max(0, Math.max(getX() - x, x - getX() - getWidth()));
+        float outsideY = Math.max(0, Math.max(getY() - y, y - getY() - getHeight()));
+        return Math.hypot(outsideX, outsideY) < margin;
     }
 
     public boolean checkMovement(float x, float y, DigitalButton movingButton) {
         // check if the movement happened in the same layer
-        if (movingButton.layer != this.layer) {
+        if (movingButton.layer != this.layer || heldDirectly) {
             return false;
         }
 
@@ -202,8 +207,10 @@ public class DigitalButton extends VirtualControllerElement {
         switch (action) {
             case MotionEvent.ACTION_DOWN: {
                 movingButton = null;
+                heldDirectly = true;
                 setPressed(true);
                 onClickCallback();
+                checkMovementForAllButtons(x, y);
 
                 invalidate();
 
@@ -216,6 +223,7 @@ public class DigitalButton extends VirtualControllerElement {
             }
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_UP: {
+                heldDirectly = false;
                 setPressed(false);
                 onReleaseCallback();
 
