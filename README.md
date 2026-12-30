@@ -20,7 +20,7 @@ Save a loadout for each game and switch between them in the menu.
 
 ![Your PCs, their folders and choosing files](docs/pictures/files.png)
 
-Look through the PC's folders, open pictures and text, and copy files in both directions. This needs [rzgs](https://github.com/RegplayzOg/rzgs) on the PC, which has no ready download yet. The normal versions of Apollo and Sunshine can't do it.
+Look through the PC's folders, open pictures and text, and copy files in both directions. This needs [rzgs](https://github.com/RegplayzOg/rzgs) on a Windows PC. The normal versions of Apollo and Sunshine can't do it.
 
 ## What else is different from Moonlight
 
