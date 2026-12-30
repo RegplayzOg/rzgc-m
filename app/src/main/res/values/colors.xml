@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="night_base">#0A1024</color>
-    <color name="night_card">#121B38</color>
-    <color name="night_raised">#1E2950</color>
-    <color name="night_line">#2A3763</color>
-    <color name="night_text">#EEF2FD</color>
-    <color name="night_dim">#A3B0D6</color>
-    <color name="night_glow">#9CC0FF</color>
-    <color name="night_moon">#F4E4BC</color>
-    <color name="night_ink">#0B1228</color>
+    <color name="night_base">#0A0A0A</color>
+    <color name="night_card">#161616</color>
+    <color name="night_raised">#262626</color>
+    <color name="night_text">#F2F2F2</color>
+    <color name="night_dim">#A6A6A6</color>
+    <color name="night_hint">#8C8C8C</color>
+    <color name="night_light">#EDEDED</color>
+    <color name="night_ink">#111111</color>
 </resources>

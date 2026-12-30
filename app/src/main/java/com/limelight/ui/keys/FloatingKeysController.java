@@ -130,8 +130,8 @@ public class FloatingKeysController implements KeysPanelView.Callbacks {
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0xA60E1630);
-        bg.setStroke(dp(1), 0x80FFFFFF);
+        bg.setColor(0xB3101010);
+        bg.setStroke(dp(1), 0x40FFFFFF);
         button.setBackground(bg);
         button.setClickable(true);
         button.setVisibility(View.GONE);

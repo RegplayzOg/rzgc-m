@@ -20,11 +20,10 @@ import com.limelight.ui.keys.KeyCodes;
 import java.util.Collections;
 
 final class PadControlView extends View {
-    static final int BASE = 0x14181F;
-    static final int ACCENT = 0x2F7DE1;
-    static final int ACCENT_LINE = 0x8DB8F5;
-    static final int LATCH = 0xD9822B;
-    static final int LATCH_LINE = 0xF5C58D;
+    static final int BASE = 0x141414;
+    static final int LIGHT = 0xF5F5F5;
+    static final int LATCH = 0xBDBDBD;
+    static final int INK = 0x111111;
     static final float TOUCH_MARGIN = 8;
     private static final float KNOB_TRAVEL = 0.3f;
     private static final float KNOB_RADIUS = 0.27f;
@@ -249,9 +248,9 @@ final class PadControlView extends View {
         float op = controller.getOpacity() / 100f;
         float ink = 0.78f + 0.22f * op;
         boolean active = fingers > 0 && !control.isStick();
-        int base = active ? alpha(ACCENT, 0.7f + 0.28f * op)
-                : latched ? alpha(LATCH, 0.7f + 0.28f * op) : alpha(BASE, 0.92f * op);
-        int edge = active ? alpha(ACCENT_LINE, 1) : latched ? alpha(LATCH_LINE, 1)
+        int base = active ? alpha(LIGHT, 0.8f + 0.18f * op)
+                : latched ? alpha(LATCH, 0.8f + 0.18f * op) : alpha(BASE, 0.92f * op);
+        int edge = active || latched ? alpha(Color.WHITE, 1)
                 : alpha(Color.WHITE, 0.4f + 0.3f * op);
         float half = halfSize();
         canvas.save();
@@ -267,7 +266,7 @@ final class PadControlView extends View {
         if (control.isStick()) {
             drawStick(canvas, ink);
         } else {
-            drawFace(canvas, ink);
+            drawFace(canvas, ink, active || latched);
         }
         if (selected) {
             line.setStrokeWidth(density * 5);
@@ -280,25 +279,28 @@ final class PadControlView extends View {
         canvas.restore();
     }
 
-    private void drawFace(Canvas canvas, float ink) {
+    private void drawFace(Canvas canvas, float ink, boolean dark) {
+        int color = dark ? alpha(INK, 1) : alpha(Color.WHITE, ink);
         if (hasGlyph) {
-            line.setStrokeWidth(density * 3.5f);
-            line.setColor(alpha(0, 0.5f));
-            canvas.drawPath(glyph, line);
+            if (!dark) {
+                line.setStrokeWidth(density * 3.5f);
+                line.setColor(alpha(0, 0.5f));
+                canvas.drawPath(glyph, line);
+            }
             line.setStrokeWidth(density * 1.75f);
-            line.setColor(alpha(Color.WHITE, ink));
+            line.setColor(color);
             canvas.drawPath(glyph, line);
-            fill.setColor(alpha(Color.WHITE, ink));
+            fill.setColor(color);
             canvas.drawPath(glyphFill, fill);
         }
         if (!hasGlyph || glyphWithLabel) {
-            drawText(canvas, label, 0, labelY, ink);
+            drawText(canvas, label, 0, labelY, color, dark);
         }
         if (control.toggle) {
             float w = radius * 0.24f;
             float y = radius * 0.6f;
             line.setStrokeWidth(density * 2.5f);
-            line.setColor(alpha(Color.WHITE, latched ? 1 : ink * 0.55f));
+            line.setColor(dark ? alpha(INK, latched ? 1 : 0.55f) : alpha(Color.WHITE, ink * 0.55f));
             canvas.drawLine(-w, y, w, y, line);
         }
     }
@@ -310,26 +312,28 @@ final class PadControlView extends View {
             float ly = LETTER_Y[i] * distance;
             boolean on = (stickMask & (1 << i)) != 0;
             if (on) {
-                fill.setColor(alpha(ACCENT, 0.95f));
+                fill.setColor(alpha(LIGHT, 0.95f));
                 canvas.drawCircle(lx, ly, radius * 0.22f, fill);
             }
-            drawText(canvas, LETTERS[i], lx, ly, on ? 1 : ink);
+            drawText(canvas, LETTERS[i], lx, ly, on ? alpha(INK, 1) : alpha(Color.WHITE, ink), on);
         }
         float r = radius * KNOB_RADIUS;
-        fill.setColor(alpha(fingers > 0 ? ACCENT : Color.WHITE, fingers > 0 ? 0.85f : 0.16f));
+        fill.setColor(alpha(fingers > 0 ? LIGHT : Color.WHITE, fingers > 0 ? 0.85f : 0.16f));
         canvas.drawCircle(knobX, knobY, r, fill);
         line.setStrokeWidth(density * 1.25f);
-        line.setColor(fingers > 0 ? alpha(ACCENT_LINE, 1) : alpha(Color.WHITE, ink * 0.6f));
+        line.setColor(alpha(Color.WHITE, fingers > 0 ? 1 : ink * 0.6f));
         canvas.drawCircle(knobX, knobY, r, line);
     }
 
-    private void drawText(Canvas canvas, String s, float x, float y, float ink) {
-        text.setStyle(Paint.Style.STROKE);
-        text.setStrokeWidth(density * 2);
-        text.setColor(alpha(0, 0.5f));
-        canvas.drawText(s, x, y + textShift, text);
+    private void drawText(Canvas canvas, String s, float x, float y, int color, boolean dark) {
+        if (!dark) {
+            text.setStyle(Paint.Style.STROKE);
+            text.setStrokeWidth(density * 2);
+            text.setColor(alpha(0, 0.5f));
+            canvas.drawText(s, x, y + textShift, text);
+        }
         text.setStyle(Paint.Style.FILL);
-        text.setColor(alpha(Color.WHITE, ink));
+        text.setColor(color);
         canvas.drawText(s, x, y + textShift, text);
     }
 

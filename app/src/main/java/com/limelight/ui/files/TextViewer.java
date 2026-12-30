@@ -36,7 +36,6 @@ final class TextViewer extends LinearLayout {
         setBackgroundColor(Parts.BACK);
         setClickable(true);
         LinearLayout bar = Parts.row(context);
-        bar.setBackgroundColor(Parts.BAR);
         bar.setMinimumHeight(Parts.dp(this, 56));
         bar.addView(Parts.icon(context, Glyph.BACK, "Close text", v -> actions.close()));
         LinearLayout words = Parts.column(context);

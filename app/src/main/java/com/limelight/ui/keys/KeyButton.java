@@ -275,7 +275,7 @@ class KeyButton extends View {
 
     private int fillColor() {
         if (mark == MARK_LOCKED) {
-            return PanelStyle.LOCKED;
+            return PanelStyle.LIGHT;
         }
         if (mark == MARK_ON) {
             return PanelStyle.ON;
@@ -284,9 +284,8 @@ class KeyButton extends View {
             case TONE_SOFT:
                 return PanelStyle.KEY_SOFT;
             case TONE_PRIMARY:
-                return PanelStyle.PRIMARY;
+                return PanelStyle.LIGHT;
             case TONE_TAB:
-                return isSelected() ? PanelStyle.KEY_SOFT : 0;
             case TONE_GHOST:
                 return 0;
             default:
@@ -318,7 +317,7 @@ class KeyButton extends View {
         float inset = dp(PanelStyle.GAP_DP) / 2f;
         int color = fillColor();
         if (isPressed()) {
-            color = color == 0 ? 0x33FFFFFF : PanelStyle.blend(color, tone == TONE_PRIMARY ? 0xFF5D6CA0 : 0xFFFFFFFF, 0.3f);
+            color = color == 0 ? 0x33FFFFFF : PanelStyle.blend(color, color == PanelStyle.LIGHT ? 0xFF888888 : 0xFFFFFFFF, 0.3f);
         }
         if (color != 0) {
             fill.setColor(color);
@@ -327,7 +326,7 @@ class KeyButton extends View {
         float centreX = getWidth() / 2f;
         float centreY = getHeight() / 2f;
         if (tone == TONE_TAB && isSelected()) {
-            fill.setColor(PanelStyle.ON);
+            fill.setColor(PanelStyle.LIGHT);
             canvas.drawRoundRect(centreX - dp(12), getHeight() - inset - dp(3), centreX + dp(12),
                     getHeight() - inset, dp(2), dp(2), fill);
         }

@@ -10,46 +10,19 @@
         android:background="@drawable/card"
         android:duplicateParentState="true"
         android:orientation="vertical"
-        android:paddingBottom="16dp"
-        android:paddingLeft="16dp"
-        android:paddingRight="16dp"
-        android:paddingTop="16dp">
+        android:paddingBottom="18dp"
+        android:paddingLeft="18dp"
+        android:paddingRight="18dp"
+        android:paddingTop="18dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
             android:orientation="horizontal">
-
-            <FrameLayout
-                android:layout_width="60dp"
-                android:layout_height="60dp">
-
-                <com.limelight.ui.MoonView
-                    android:id="@+id/grid_image"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
-
-                <ImageView
-                    android:id="@+id/grid_overlay"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_gravity="center"
-                    android:tint="@color/night_text" />
-
-                <ProgressBar
-                    android:id="@+id/grid_spinner"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_gravity="center"
-                    android:visibility="gone" />
-            </FrameLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="16dp"
-                android:layout_marginStart="16dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -61,28 +34,61 @@
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="2"
                     android:textColor="@color/night_text"
-                    android:textSize="21sp" />
+                    android:textSize="22sp" />
 
-                <TextView
-                    android:id="@+id/grid_status"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:textColor="@color/night_dim"
-                    android:textSize="14sp" />
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <FrameLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content">
+
+                        <com.limelight.ui.StatusView
+                            android:id="@+id/grid_image"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:importantForAccessibility="no" />
+
+                        <ImageView
+                            android:id="@+id/grid_overlay"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:importantForAccessibility="no"
+                            android:visibility="gone" />
+
+                        <ProgressBar
+                            android:id="@+id/grid_spinner"
+                            android:layout_width="10dp"
+                            android:layout_height="10dp"
+                            android:visibility="gone" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/grid_status"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="9dp"
+                        android:layout_marginStart="9dp"
+                        android:layout_weight="1"
+                        android:textColor="@color/night_dim"
+                        android:textSize="14sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <ImageView
                 android:id="@+id/grid_more"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_gravity="top"
-                android:layout_marginEnd="-8dp"
-                android:layout_marginRight="-8dp"
-                android:layout_marginTop="-8dp"
+                android:layout_marginEnd="-12dp"
+                android:layout_marginRight="-12dp"
+                android:layout_marginTop="-10dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/pc_more"
                 android:clickable="true"
+                android:contentDescription="@string/pc_more"
                 android:focusable="false"
                 android:scaleType="center"
                 android:src="@drawable/ic_more"
@@ -92,29 +98,31 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/grid_route"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/route_button"
+                android:layout_marginLeft="-10dp"
+                android:layout_marginStart="-10dp"
+                android:background="@drawable/button_text"
                 android:clickable="true"
                 android:drawableEnd="@drawable/ic_arrow_drop_down"
                 android:drawableRight="@drawable/ic_arrow_drop_down"
                 android:ellipsize="end"
                 android:focusable="false"
-                android:gravity="center"
+                android:drawableTint="@color/night_dim"
+                android:gravity="start|center_vertical"
                 android:longClickable="true"
                 android:maxLines="2"
                 android:minHeight="48dp"
-                android:minWidth="72dp"
-                android:paddingEnd="8dp"
-                android:paddingLeft="14dp"
-                android:paddingRight="8dp"
-                android:paddingStart="14dp"
-                android:textColor="@color/night_text"
+                android:paddingEnd="4dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="4dp"
+                android:paddingStart="10dp"
+                android:textColor="@color/night_dim"
                 android:textSize="14sp" />
 
             <TextView
@@ -123,7 +131,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginLeft="8dp"
                 android:layout_marginStart="8dp"
-                android:background="@drawable/route_button"
+                android:background="@drawable/button_text"
                 android:clickable="true"
                 android:focusable="false"
                 android:gravity="center"
@@ -148,7 +156,7 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:background="@drawable/button_moon"
+                android:background="@drawable/button_light"
                 android:clickable="true"
                 android:focusable="false"
                 android:fontFamily="sans-serif-medium"
@@ -168,7 +176,7 @@
                 android:drawableLeft="@drawable/ic_files"
                 android:drawablePadding="8dp"
                 android:drawableStart="@drawable/ic_files"
-                android:drawableTint="@color/night_glow"
+                android:drawableTint="@color/night_text"
                 android:focusable="false"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center_vertical"

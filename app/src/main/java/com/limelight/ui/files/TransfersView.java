@@ -81,7 +81,7 @@ final class TransfersView extends LinearLayout {
             name = Parts.line(context, 14, PanelStyle.TEXT, TextUtils.TruncateAt.MIDDLE);
             detail = Parts.text(context, 12, PanelStyle.TEXT_DIM);
             detail.setMaxLines(2);
-            bar = Strip.bar(context, PanelStyle.ON);
+            bar = Strip.bar(context, PanelStyle.LIGHT);
             bar.setMax(1000);
             words.addView(name);
             words.addView(bar, Parts.spaced(context, Parts.FILL, Parts.dp(this, 4), 0, 6));
@@ -123,7 +123,6 @@ final class TransfersView extends LinearLayout {
         setBackgroundColor(Parts.BACK);
         setClickable(true);
         LinearLayout bar = Parts.row(context);
-        bar.setBackgroundColor(Parts.BAR);
         bar.setMinimumHeight(Parts.dp(this, 56));
         bar.addView(Parts.icon(context, Glyph.BACK, "Close transfers", v -> actions.close()));
         TextView title = Parts.line(context, 17, PanelStyle.TEXT, TextUtils.TruncateAt.END);

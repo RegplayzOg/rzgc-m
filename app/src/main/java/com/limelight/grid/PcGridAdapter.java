@@ -11,9 +11,9 @@ import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
-import com.limelight.ui.MoonView;
 import com.limelight.ui.Night;
 import com.limelight.ui.RoutePicker;
+import com.limelight.ui.StatusView;
 
 import java.util.Collections;
 import java.util.Comparator;
@@ -66,26 +66,26 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         final ComputerDetails.State state = obj.shownDetails.state;
         final boolean paired = obj.shownDetails.pairState == PairingManager.PairState.PAIRED;
         final boolean online = state == ComputerDetails.State.ONLINE;
-        MoonView moon = (MoonView) imgView;
+        StatusView mark = (StatusView) imgView;
         int status;
         int action;
         if (state == ComputerDetails.State.UNKNOWN) {
-            moon.search();
+            mark.show(StatusView.SEARCHING);
             status = R.string.pc_status_searching;
             action = R.string.pc_wait;
         }
         else if (!online) {
-            moon.show(0);
+            mark.show(StatusView.OFF);
             status = R.string.pc_status_offline;
             action = R.string.pc_wake;
         }
         else if (!paired) {
-            moon.show(0.5f);
+            mark.show(StatusView.FOUND);
             status = R.string.pc_status_unpaired;
             action = R.string.pc_pair;
         }
         else {
-            moon.show(1);
+            mark.show(StatusView.READY);
             boolean running = obj.shownDetails.runningGameId != 0;
             status = running ? R.string.pc_status_running : R.string.pc_status_ready;
             action = running ? R.string.pc_continue : R.string.pc_open;
@@ -93,19 +93,13 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
 
         prgView.setVisibility(View.GONE);
         txtView.setText(obj.shownDetails.name);
-        if (online && !paired) {
-            overlayView.setImageResource(R.drawable.ic_lock);
-            overlayView.setVisibility(View.VISIBLE);
-        }
-        else {
-            overlayView.setVisibility(View.GONE);
-        }
+        overlayView.setVisibility(View.GONE);
 
         ((TextView) parentView.findViewById(R.id.grid_status)).setText(status);
         TextView open = parentView.findViewById(R.id.grid_open);
         open.setText(action);
         open.setEnabled(state != ComputerDetails.State.UNKNOWN);
-        open.setBackgroundResource(online ? R.drawable.button_moon : R.drawable.button_quiet);
+        open.setBackgroundResource(online ? R.drawable.button_light : R.drawable.button_quiet);
         open.setTextColor(online ? Night.INK : state == ComputerDetails.State.UNKNOWN ? Night.DIM : Night.TEXT);
         open.setOnClickListener(v -> cardListener.onOpenClick(obj));
         View files = parentView.findViewById(R.id.grid_files);

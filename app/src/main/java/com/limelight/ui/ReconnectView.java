@@ -43,10 +43,10 @@ public class ReconnectView extends FrameLayout {
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
         column.setPadding(px(24), px(16), px(24), px(16));
-        MoonView moon = new MoonView(getContext());
-        moon.search();
-        column.addView(moon, new LinearLayout.LayoutParams(px(64), px(64)));
-        column.addView(text(getContext().getString(R.string.reconnecting_title), 20, Night.TEXT, true), below(14));
+        StatusView mark = new StatusView(getContext());
+        mark.show(StatusView.SEARCHING);
+        column.addView(mark, new LinearLayout.LayoutParams(px(40), px(40)));
+        column.addView(text(getContext().getString(R.string.reconnecting_title), 20, Night.TEXT, true), below(20));
         column.addView(text(getContext().getString(R.string.reconnecting_text, pcName), 15, Night.DIM, false), below(4));
         TextView stop = text(getContext().getString(R.string.reconnecting_stop), 16, Night.TEXT, true);
         stop.setBackground(quietButton());

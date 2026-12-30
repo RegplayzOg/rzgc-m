@@ -16,6 +16,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.limelight.ui.keys.PanelStyle;
+
 import java.util.Locale;
 
 public class ZoomController {
@@ -76,9 +78,8 @@ public class ZoomController {
         chip.setPadding(dp(4), 0, dp(4), 0);
         chip.setElevation(dp(8));
         GradientDrawable background = new GradientDrawable();
-        background.setColor(0xE60E1630);
+        background.setColor(0xF2161616);
         background.setCornerRadius(dp(22));
-        background.setStroke(dp(1), 0xFF2A3763);
         chip.setBackground(background);
         chipLabel = chipText(activity, null);
         chipLock = chipText(activity, new View.OnClickListener() {
@@ -111,7 +112,7 @@ public class ZoomController {
 
     private TextView chipText(Activity activity, View.OnClickListener onClick) {
         TextView view = new TextView(activity);
-        view.setTextColor(onClick == null ? 0xFFA3B0D6 : 0xFFFFFFFF);
+        view.setTextColor(onClick == null ? PanelStyle.TEXT_DIM : PanelStyle.TEXT);
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         view.setGravity(Gravity.CENTER);
         view.setPadding(dp(12), 0, dp(12), 0);

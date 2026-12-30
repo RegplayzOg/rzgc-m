@@ -4,20 +4,20 @@ import android.content.Context;
 import android.util.TypedValue;
 
 public final class PanelStyle {
-    public static final int CARD = 0xE60E1630;
-    public static final int CARD_EDGE = 0xFF2A3763;
-    public static final int KEY = 0xFF2C3A68;
-    public static final int KEY_SOFT = 0xFF1E2950;
-    public static final int ROW = 0xFF1A2447;
-    public static final int FIELD = 0xFF070C1C;
-    public static final int FIELD_EDGE = 0xFF4A5A91;
-    public static final int ON = 0xFF3F7FEA;
-    public static final int ON_DARK = 0xFF1D3F80;
-    public static final int LOCKED = 0xFFD9822B;
-    public static final int PRIMARY = 0xFFF4E4BC;
-    public static final int TEXT = 0xFFEEF2FD;
-    public static final int TEXT_DIM = 0xFFA3B0D6;
-    public static final int TEXT_DARK = 0xFF0B1228;
+    public static final int CARD = 0xF2101010;
+    public static final int KEY = 0xFF2C2C2C;
+    public static final int KEY_SOFT = 0xFF1E1E1E;
+    public static final int ROW = 0xFF161616;
+    public static final int FIELD = 0xFF050505;
+    public static final int FIELD_EDGE = 0xFF5C5C5C;
+    public static final int TRACK = 0xFF3A3A3A;
+    public static final int ON = 0xFF6E6E6E;
+    public static final int LIGHT = 0xFFEDEDED;
+    public static final int TEXT = 0xFFF2F2F2;
+    public static final int TEXT_DIM = 0xFFA6A6A6;
+    public static final int TEXT_HINT = 0xFF8C8C8C;
+    public static final int TEXT_DARK = 0xFF111111;
+    public static final int WARN = 0xFFFFA487;
     public static final int GAP_DP = 4;
 
     private PanelStyle() {

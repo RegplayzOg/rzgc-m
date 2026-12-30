@@ -25,6 +25,7 @@ import android.view.DisplayCutout;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ListView;
 import android.view.WindowInsets;
 
 import com.limelight.LimeLog;
@@ -268,6 +269,15 @@ public class StreamSettings extends Activity {
             View view = super.onCreateView(inflater, container, savedInstanceState);
             UiHelper.applyStatusBarPadding(view);
             return view;
+        }
+
+        @Override
+        public void onActivityCreated(Bundle savedInstanceState) {
+            super.onActivityCreated(savedInstanceState);
+            ListView list = getView() == null ? null : getView().findViewById(android.R.id.list);
+            if (list != null) {
+                list.setDivider(null);
+            }
         }
 
         @Override

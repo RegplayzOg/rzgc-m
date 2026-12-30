@@ -35,7 +35,7 @@
         android:layout_alignParentTop="true"
         android:layout_alignParentEnd="true"
         android:layout_marginEnd="8dp"
-        android:background="@drawable/route_button"
+        android:background="@drawable/button_text"
         android:contentDescription="@string/files_browse"
         android:padding="15dp"
         android:preferKeepClear="true"

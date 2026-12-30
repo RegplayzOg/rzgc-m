@@ -210,7 +210,6 @@ public class FilesActivity extends Activity implements Desk, Transfers.Listener 
         root.addView(overlay, new FrameLayout.LayoutParams(Parts.FILL, Parts.FILL));
 
         top = Parts.column(this);
-        top.setBackgroundColor(Parts.BAR);
         LinearLayout bar = Parts.row(this);
         bar.setMinimumHeight(Parts.dp(bar, 56));
         bar.setPadding(Parts.dp(bar, 4), 0, Parts.dp(bar, 4), 0);
@@ -267,7 +266,8 @@ public class FilesActivity extends Activity implements Desk, Transfers.Listener 
         spinner = new ProgressBar(this);
         middle.addView(spinner, new FrameLayout.LayoutParams(Parts.WRAP, Parts.WRAP, Gravity.CENTER));
         addButton = Parts.icon(this, Glyph.PLUS, "Add files or a folder", v -> showAddMenu());
-        addButton.setBackground(Parts.press(this, PanelStyle.ON, 28));
+        addButton.setImageDrawable(new Glyph(this, Glyph.PLUS, 24, PanelStyle.TEXT_DARK));
+        addButton.setBackground(Parts.press(this, PanelStyle.LIGHT, 18));
         addButton.setElevation(Parts.dp(files, 4));
         int side = Parts.dp(files, 56);
         FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(side, side, Gravity.BOTTOM | Gravity.END);

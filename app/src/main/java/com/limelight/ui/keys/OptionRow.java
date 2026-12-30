@@ -71,7 +71,6 @@ class OptionRow extends LinearLayout {
     OptionRow asMain() {
         prominent = true;
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        toggle.setOnColor(PanelStyle.ON_DARK);
         return this;
     }
 
@@ -127,8 +126,14 @@ class OptionRow extends LinearLayout {
     protected void onDraw(Canvas canvas) {
         float inset = PanelStyle.dp(getContext(), PanelStyle.GAP_DP) / 2f;
         float radius = PanelStyle.dp(getContext(), 8);
-        int color = !prominent ? PanelStyle.ROW : isChecked() ? PanelStyle.ON : PanelStyle.KEY;
-        fill.setColor(isPressed() ? PanelStyle.blend(color, 0xFFFFFFFF, 0.2f) : color);
+        int color = !prominent ? 0 : isChecked() ? PanelStyle.KEY : PanelStyle.KEY_SOFT;
+        if (isPressed()) {
+            color = color == 0 ? 0x1FFFFFFF : PanelStyle.blend(color, 0xFFFFFFFF, 0.12f);
+        }
+        if (color == 0) {
+            return;
+        }
+        fill.setColor(color);
         canvas.drawRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, radius, radius, fill);
     }
 

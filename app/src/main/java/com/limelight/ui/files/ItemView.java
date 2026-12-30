@@ -42,15 +42,15 @@ final class ItemView extends LinearLayout {
         picture.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Parts.dp(view, 6));
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), Parts.dp(view, 8));
             }
         });
         picture.setClipToOutline(true);
         FrameLayout frame = new FrameLayout(context);
         mark = new ImageView(context);
-        mark.setImageDrawable(new Glyph(context, Glyph.CHECK, 14, 0xFFFFFFFF));
+        mark.setImageDrawable(new Glyph(context, Glyph.CHECK, 14, PanelStyle.TEXT_DARK));
         mark.setScaleType(ImageView.ScaleType.CENTER);
-        mark.setBackground(Parts.round(context, PanelStyle.ON, 11));
+        mark.setBackground(Parts.round(context, PanelStyle.LIGHT, 11));
         mark.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         name = grid ? Parts.text(context, 12, PanelStyle.TEXT)
                 : Parts.line(context, 15, PanelStyle.TEXT, TextUtils.TruncateAt.MIDDLE);
@@ -105,7 +105,7 @@ final class ItemView extends LinearLayout {
     private void choose(boolean on) {
         chosen = on;
         mark.setVisibility(on ? VISIBLE : GONE);
-        setBackgroundColor(on ? 0x553F7FEA : 0);
+        setBackgroundColor(on ? 0x1FFFFFFF : 0);
     }
 
     @Override

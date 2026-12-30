@@ -25,7 +25,7 @@ final class Strip extends LinearLayout {
         super(context);
         setOrientation(VERTICAL);
         setBackgroundColor(Parts.BAR);
-        bar = bar(context, PanelStyle.ON);
+        bar = bar(context, PanelStyle.LIGHT);
         bar.setMax(100);
         addView(bar, new LayoutParams(Parts.FILL, Parts.dp(this, 3)));
         LinearLayout row = Parts.row(context);
@@ -50,7 +50,7 @@ final class Strip extends LinearLayout {
     static ProgressBar bar(Context context, int color) {
         ProgressBar bar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
         LayerDrawable look = new LayerDrawable(new Drawable[]{
-                Parts.round(context, PanelStyle.KEY, 3),
+                Parts.round(context, PanelStyle.TRACK, 3),
                 new ClipDrawable(Parts.round(context, color, 3), Gravity.START, ClipDrawable.HORIZONTAL)});
         look.setId(0, android.R.id.background);
         look.setId(1, android.R.id.progress);

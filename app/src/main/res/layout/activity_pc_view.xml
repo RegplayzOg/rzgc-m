@@ -11,12 +11,12 @@
         android:layout_height="64dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="20dp"
+        android:paddingLeft="24dp"
         android:paddingRight="8dp">
 
         <ImageView
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_mark" />
 
@@ -29,19 +29,7 @@
             android:fontFamily="sans-serif-medium"
             android:text="@string/app_label"
             android:textColor="@color/night_text"
-            android:textSize="22sp" />
-
-        <ImageButton
-            android:id="@+id/helpButton"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/help"
-            android:padding="12dp"
-            android:preferKeepClear="true"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_help"
-            android:tint="@color/night_text" />
+            android:textSize="20sp" />
 
         <ImageButton
             android:id="@+id/manuallyAddPc"
@@ -49,7 +37,7 @@
             android:layout_height="52dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/title_add_pc"
-            android:padding="12dp"
+            android:padding="14dp"
             android:preferKeepClear="true"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_add"
@@ -61,7 +49,7 @@
             android:layout_height="52dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/pc_settings"
-            android:padding="12dp"
+            android:padding="14dp"
             android:preferKeepClear="true"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_settings"
@@ -84,20 +72,36 @@
             android:orientation="vertical"
             android:padding="24dp">
 
-            <com.limelight.ui.MoonView
+            <com.limelight.ui.StatusView
                 android:id="@+id/pcs_loading"
-                android:layout_width="88dp"
-                android:layout_height="88dp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="24dp"
                 android:gravity="center"
                 android:maxWidth="320dp"
                 android:text="@string/searching_pc"
+                android:textColor="@color/night_dim"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/helpButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/button_text"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingLeft="20dp"
+                android:paddingRight="20dp"
+                android:text="@string/help"
                 android:textColor="@color/night_text"
-                android:textSize="18sp" />
+                android:textSize="16sp" />
         </LinearLayout>
     </RelativeLayout>
 </LinearLayout>

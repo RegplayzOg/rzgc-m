@@ -1,7 +1,6 @@
 package com.limelight;
 
-import com.limelight.ui.NightSky;
-import com.limelight.ui.MoonView;
+import com.limelight.ui.StatusView;
 import android.widget.GridView;
 import android.database.DataSetObserver;
 import com.limelight.utils.DesktopApp;
@@ -180,8 +179,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         setContentView(R.layout.activity_pc_view);
 
         UiHelper.notifyNewRootView(this);
-        getWindow().setBackgroundDrawable(new NightSky(getResources().getDisplayMetrics().density));
-        ((MoonView) findViewById(R.id.pcs_loading)).search();
+        ((StatusView) findViewById(R.id.pcs_loading)).show(StatusView.SEARCHING);
 
         // Allow floating expanded PiP overlays while browsing PCs
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -197,7 +195,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         // Setup the list view
         ImageButton settingsButton = findViewById(R.id.settingsButton);
         ImageButton addComputerButton = findViewById(R.id.manuallyAddPc);
-        ImageButton helpButton = findViewById(R.id.helpButton);
+        View helpButton = findViewById(R.id.helpButton);
 
         settingsButton.setOnClickListener(new OnClickListener() {
             @Override

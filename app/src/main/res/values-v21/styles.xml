@@ -14,10 +14,10 @@
         <item name="android:colorBackgroundFloating">@color/night_card</item>
         <item name="android:colorPrimary">@color/night_card</item>
         <item name="android:colorPrimaryDark">@color/night_base</item>
-        <item name="android:colorAccent">@color/night_glow</item>
+        <item name="android:colorAccent">@color/night_light</item>
         <item name="android:colorButtonNormal">@color/night_raised</item>
         <item name="android:colorControlNormal">@color/night_dim</item>
-        <item name="android:textColorHint">#8795C0</item>
+        <item name="android:textColorHint">@color/night_hint</item>
         <item name="android:textColorPrimary">@color/night_text</item>
         <item name="android:textColorSecondary">@color/night_dim</item>
     </style>

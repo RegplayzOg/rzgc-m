@@ -118,7 +118,7 @@ final class HomeView extends ScrollView {
 
     private LinearLayout card(String path, String words) {
         LinearLayout card = Parts.row(getContext());
-        card.setBackground(Parts.press(getContext(), PanelStyle.ROW, 10));
+        card.setBackground(Parts.press(getContext(), PanelStyle.ROW, 14));
         card.setMinimumHeight(Parts.dp(this, 56));
         int side = Parts.dp(this, 14);
         card.setPadding(side, Parts.dp(this, 10), side, Parts.dp(this, 10));
@@ -130,7 +130,7 @@ final class HomeView extends ScrollView {
 
     private ImageView glyph(String shape) {
         ImageView icon = new ImageView(getContext());
-        icon.setImageDrawable(new Glyph(getContext(), shape, 24, 0xFF9CC0FF));
+        icon.setImageDrawable(new Glyph(getContext(), shape, 24, PanelStyle.TEXT));
         return icon;
     }
 
@@ -158,7 +158,7 @@ final class HomeView extends ScrollView {
         words.addView(name);
         if (drive.total > 0) {
             int used = (int) (1000 - drive.free * 1000 / drive.total);
-            ProgressBar bar = Strip.bar(getContext(), used > 900 ? PanelStyle.LOCKED : PanelStyle.ON);
+            ProgressBar bar = Strip.bar(getContext(), used > 900 ? PanelStyle.WARN : PanelStyle.LIGHT);
             bar.setMax(1000);
             bar.setProgress(used);
             words.addView(bar, Parts.spaced(getContext(), Parts.FILL, Parts.dp(this, 5), 0, 7));

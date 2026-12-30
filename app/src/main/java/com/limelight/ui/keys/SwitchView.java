@@ -10,7 +10,6 @@ class SwitchView extends View {
     private final int width;
     private final int height;
     private boolean checked;
-    private int onColor = PanelStyle.ON;
 
     SwitchView(Context context) {
         super(context);
@@ -21,10 +20,6 @@ class SwitchView extends View {
 
     boolean isChecked() {
         return checked;
-    }
-
-    void setOnColor(int color) {
-        onColor = color;
     }
 
     void setChecked(boolean value) {
@@ -40,17 +35,9 @@ class SwitchView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         float radius = height / 2f;
-        paint.setColor(checked ? onColor : PanelStyle.FIELD);
+        paint.setColor(checked ? PanelStyle.LIGHT : PanelStyle.TRACK);
         canvas.drawRoundRect(0, 0, width, height, radius, radius, paint);
-        if (!checked) {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(height / 16f);
-            paint.setColor(PanelStyle.FIELD_EDGE);
-            float half = height / 32f;
-            canvas.drawRoundRect(half, half, width - half, height - half, radius, radius, paint);
-            paint.setStyle(Paint.Style.FILL);
-        }
-        paint.setColor(checked ? 0xFFFFFFFF : PanelStyle.TEXT_DIM);
+        paint.setColor(checked ? PanelStyle.TEXT_DARK : PanelStyle.TEXT_DIM);
         canvas.drawCircle(checked ? width - radius : radius, radius, radius * (checked ? 0.76f : 0.6f), paint);
     }
 }

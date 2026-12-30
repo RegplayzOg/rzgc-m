@@ -1,6 +1,7 @@
 package com.limelight.ui.pad;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
@@ -15,6 +16,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import com.limelight.ui.keys.PanelStyle;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -157,7 +160,7 @@ final class PadEditor {
                 pad.finishEditing();
             }
         });
-        done.setBackground(background(0xFF3F7FEA, 0xFF9CC0FF));
+        light(done);
 
         hint = new TextView(activity);
         hint.setTextColor(0xCCFFFFFF);
@@ -188,7 +191,7 @@ final class PadEditor {
     private LinearLayout panel() {
         LinearLayout l = new LinearLayout(activity);
         l.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = background(0xF20E1630, 0x40FFFFFF);
+        GradientDrawable bg = background(0xF2101010);
         bg.setCornerRadius(dp(12));
         l.setBackground(bg);
         l.setClickable(true);
@@ -206,29 +209,41 @@ final class PadEditor {
         return l;
     }
 
-    private GradientDrawable background(int fill, int stroke) {
+    private GradientDrawable background(int fill) {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(8));
         bg.setColor(fill);
-        bg.setStroke(Math.max(1, dp(1)), stroke);
         return bg;
+    }
+
+    private void light(TextView view) {
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed}, background(0xFFCFCFCF));
+        bg.addState(new int[0], background(PanelStyle.LIGHT));
+        view.setBackground(bg);
+        view.setTextColor(PanelStyle.TEXT_DARK);
+    }
+
+    private void plain(TextView view) {
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_selected}, background(PanelStyle.LIGHT));
+        bg.addState(new int[]{android.R.attr.state_pressed}, background(PanelStyle.ON));
+        bg.addState(new int[0], background(PanelStyle.KEY));
+        view.setBackground(bg);
+        view.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_selected}, {}},
+                new int[]{PanelStyle.TEXT_DARK, PanelStyle.TEXT}));
     }
 
     private TextView button(String label, int width, final Runnable action) {
         TextView v = new TextView(activity);
         v.setText(label);
-        v.setTextColor(Color.WHITE);
         v.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         v.setGravity(Gravity.CENTER);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
         v.setIncludeFontPadding(false);
         v.setSoundEffectsEnabled(false);
-        StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_pressed}, background(0xFF3F7FEA, 0xFF9CC0FF));
-        bg.addState(new int[]{android.R.attr.state_selected}, background(0xFF1D3F80, 0xFF9CC0FF));
-        bg.addState(new int[0], background(0xFF2C3A68, 0xFF4A5A91));
-        v.setBackground(bg);
+        plain(v);
         v.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -285,7 +300,11 @@ final class PadEditor {
         bar.removeCallbacks(disarm);
         resetArmed = armed;
         reset.setText(armed ? "Sure?" : "Reset");
-        reset.setBackground(armed ? background(0xFFD9822B, 0xFFF5C58D) : background(0xFF2C3A68, 0xFF4A5A91));
+        if (armed) {
+            light(reset);
+        } else {
+            plain(reset);
+        }
         if (armed) {
             bar.postDelayed(disarm, RESET_TIMEOUT);
         }
@@ -423,7 +442,7 @@ final class PadEditor {
 
         LinearLayout box = panel();
         box.setPadding(padding, dp(4), padding - scrollRoom, padding);
-        GradientDrawable solid = background(0xFF0E1630, 0x40FFFFFF);
+        GradientDrawable solid = background(0xFF161616);
         solid.setCornerRadius(dp(12));
         box.setBackground(solid);
         LinearLayout header = row();

@@ -109,9 +109,9 @@ class SliderView extends View {
         float x = thumb + (getWidth() - 2 * thumb) * (value - min) / Math.max(1, max - min);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(thumb * 0.4f);
-        paint.setColor(PanelStyle.FIELD_EDGE);
+        paint.setColor(PanelStyle.TRACK);
         canvas.drawLine(thumb, y, getWidth() - thumb, y, paint);
-        paint.setColor(PanelStyle.ON);
+        paint.setColor(PanelStyle.LIGHT);
         canvas.drawLine(thumb, y, x, y, paint);
         paint.setColor(0xFFFFFFFF);
         canvas.drawCircle(x, y, isPressed() ? thumb : thumb * 0.85f, paint);

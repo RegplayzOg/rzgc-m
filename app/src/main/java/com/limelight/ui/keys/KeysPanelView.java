@@ -398,7 +398,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     private LiveTypingEditText createInput() {
         LiveTypingEditText field = new LiveTypingEditText(getContext());
         field.setSender(sender);
-        field.setHintTextColor(0xFF8795C0);
+        field.setHintTextColor(PanelStyle.TEXT_HINT);
         field.setTextColor(Color.WHITE);
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         field.setGravity(Gravity.CENTER_VERTICAL);
@@ -1044,7 +1044,6 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
             card.setColor(PanelStyle.CARD);
             card.setCornerRadii(atTop ? new float[]{0, 0, 0, 0, radius, radius, radius, radius}
                     : new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-            card.setStroke(Math.max(1, dp(0.75f)), PanelStyle.CARD_EDGE);
             setBackground(card);
         }
         typing = typingShape;

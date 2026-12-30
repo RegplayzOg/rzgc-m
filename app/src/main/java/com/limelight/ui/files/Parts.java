@@ -20,9 +20,9 @@ import android.widget.TextView;
 import com.limelight.ui.keys.PanelStyle;
 
 final class Parts {
-    static final int BACK = 0xFF0A1024;
-    static final int BAR = 0xFF121B38;
-    static final int WARN = 0xFFFFB4A8;
+    static final int BACK = 0xFF0A0A0A;
+    static final int BAR = 0xFF161616;
+    static final int WARN = PanelStyle.WARN;
     static final int FILL = ViewGroup.LayoutParams.MATCH_PARENT;
     static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
@@ -97,13 +97,13 @@ final class Parts {
     }
 
     static TextView button(Context context, String words, boolean main, View.OnClickListener action) {
-        TextView view = line(context, 14, PanelStyle.TEXT, TextUtils.TruncateAt.END);
+        TextView view = line(context, 14, main ? PanelStyle.TEXT_DARK : PanelStyle.TEXT, TextUtils.TruncateAt.END);
         view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         view.setText(words);
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(PanelStyle.dp(context, 44));
         view.setPadding(PanelStyle.dp(context, 16), 0, PanelStyle.dp(context, 16), 0);
-        view.setBackground(press(context, main ? PanelStyle.ON : PanelStyle.KEY, 10));
+        view.setBackground(press(context, main ? PanelStyle.LIGHT : PanelStyle.KEY, 12));
         view.setFocusable(true);
         view.setOnClickListener(action);
         return view;
