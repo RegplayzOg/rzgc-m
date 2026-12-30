@@ -1,26 +1,26 @@
-![rzgc-m: your PC on your phone](docs/pictures/hero.webp)
+![rzgc-m: your PC on your phone](docs/pictures/hero.png)
 
 # rzgc-m
 
-Your PC's desktop and files on your phone, over your home network or Tailscale. rzgc-m is a fork of [Moonlight for Android](https://github.com/moonlight-stream/moonlight-android), and it works with [Apollo](https://github.com/ClassicOldSong/Apollo) and [Sunshine](https://github.com/LizardByte/Sunshine).
+Your PC's desktop and files on your phone, over your home network or Tailscale. rzgc-m is a fork of [Moonlight for Android](https://github.com/moonlight-stream/moonlight-android), and it works with [Apollo](https://github.com/ClassicOldSong/Apollo), [Sunshine](https://github.com/LizardByte/Sunshine) and [rzgs](https://github.com/RegplayzOg/rzgs).
 
 **[Download for Android](https://github.com/RegplayzOg/rzgc-m/releases/latest/download/rzgc-m.apk)** · **[Windows and Linux](https://github.com/RegplayzOg/rzgc)**
 
 ## Play with keys and a mouse on the screen
 
-![The game controller over a PC game](docs/pictures/controller.webp)
+![The game controller over a PC game](docs/pictures/controller.png)
 
 There is a WASD stick, jump, clicks and any key you add. You can press several buttons at once, and aim while you hold a key.
 
-![Loadouts and controller settings](docs/pictures/loadouts.webp)
+![Loadouts and controller settings](docs/pictures/loadouts.png)
 
 Save a loadout for each game and switch between them in the menu.
 
 ## Your PC's files on your phone
 
-![Your PCs, their folders and choosing files](docs/pictures/files.webp)
+![Your PCs, their folders and choosing files](docs/pictures/files.png)
 
-Look through the PC's folders, open pictures and text, and copy files in both directions. This needs a PC server with file support. The normal versions of Apollo and Sunshine don't have it yet.
+Look through the PC's folders, open pictures and text, and copy files in both directions. This needs [rzgs](https://github.com/RegplayzOg/rzgs) on the PC, which has no ready download yet. The normal versions of Apollo and Sunshine can't do it.
 
 ## What else is different from Moonlight
 
