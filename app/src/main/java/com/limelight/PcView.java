@@ -1,5 +1,12 @@
 package com.limelight;
 
+import com.limelight.ui.NightSky;
+import com.limelight.ui.MoonView;
+import android.widget.GridView;
+import android.database.DataSetObserver;
+import com.limelight.utils.DesktopApp;
+import com.limelight.background.BackgroundStream;
+import android.content.Context;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.UnknownHostException;
@@ -21,6 +28,7 @@ import com.limelight.preferences.AddComputerManually;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.preferences.StreamSettings;
+import com.limelight.ui.files.FilesActivity;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
 import com.limelight.ui.RoutePicker;
@@ -54,7 +62,6 @@ import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.AdapterView.OnItemClickListener;
 import android.widget.ImageButton;
-import android.widget.RelativeLayout;
 import android.widget.Toast;
 import android.widget.AdapterView.AdapterContextMenuInfo;
 
@@ -67,7 +74,7 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 public class PcView extends Activity implements AdapterFragmentCallbacks {
-    private RelativeLayout noPcFoundLayout;
+    private View noPcFoundLayout;
     private PcGridAdapter pcGridAdapter;
     private ShortcutHelper shortcutHelper;
     private final RoutePicker routePicker = new RoutePicker(this, new RoutePicker.Host() {
@@ -139,11 +146,42 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private final static int GAMESTREAM_EOL_ID = 11;
     private final static int ROUTE_ID = 12;
     private final static int SWITCH_TO_AUTO_ID = 13;
+    private final static int FILES_ID = 14;
+
+    private boolean opening;
+
+    private void startDesktop(final ComputerDetails computer) {
+        if (computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
+            Toast.makeText(this, getResources().getString(R.string.error_pc_offline), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (managerBinder == null) {
+            Toast.makeText(this, getResources().getString(R.string.error_manager_not_running), Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (opening) {
+            return;
+        }
+        opening = true;
+        DesktopApp.find(this, computer, managerBinder, app -> {
+            opening = false;
+            if (isFinishing() || managerBinder == null || !inForeground) {
+                return;
+            }
+            if (app == null) {
+                doAppList(computer, false, true);
+                return;
+            }
+            ServerHelper.doStart(this, app, computer, managerBinder);
+        });
+    }
 
     private void initializeViews() {
         setContentView(R.layout.activity_pc_view);
 
         UiHelper.notifyNewRootView(this);
+        getWindow().setBackgroundDrawable(new NightSky(getResources().getDisplayMetrics().density));
+        ((MoonView) findViewById(R.id.pcs_loading)).search();
 
         // Allow floating expanded PiP overlays while browsing PCs
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -261,7 +299,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                 Service.BIND_AUTO_CREATE);
 
         pcGridAdapter = new PcGridAdapter(this, PreferenceConfiguration.readPreferences(this),
-                new PcGridAdapter.RouteClickListener() {
+                new PcGridAdapter.CardListener() {
                     @Override
                     public void onRouteClick(ComputerObject computer) {
                         routePicker.show(computer.details);
@@ -270,6 +308,30 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                     @Override
                     public void onSwitchToAutoClick(ComputerObject computer) {
                         routePicker.choose(computer.details, AddressRoutes.Choice.AUTO);
+                    }
+
+                    @Override
+                    public void onOpenClick(ComputerObject computer) {
+                        if (computer.details.state == ComputerDetails.State.OFFLINE) {
+                            doWakeOnLan(computer.details);
+                        }
+                        else if (computer.details.state == ComputerDetails.State.ONLINE) {
+                            openComputer(computer.details);
+                        }
+                    }
+
+                    @Override
+                    public void onFilesClick(ComputerObject computer) {
+                        if (computer.details.activeAddress == null) {
+                            Toast.makeText(PcView.this, R.string.error_pc_offline, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        FilesActivity.open(PcView.this, computer.details);
+                    }
+
+                    @Override
+                    public void onMoreClick(ComputerObject computer, View card) {
+                        openContextMenu(card);
                     }
                 });
 
@@ -340,6 +402,11 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         UiHelper.showDecoderCrashDialog(this);
 
         inForeground = true;
+        Intent back = BackgroundStream.wayBack();
+        if (back != null) {
+            startActivity(back);
+            return;
+        }
         startComputerUpdates();
     }
 
@@ -410,6 +477,9 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             }
 
             menu.add(Menu.NONE, FULL_APP_LIST_ID, 4, getResources().getString(R.string.pcview_menu_app_list));
+            if (!computer.details.nvidiaServer && computer.details.activeAddress != null) {
+                menu.add(Menu.NONE, FILES_ID, 4, getResources().getString(R.string.files_browse));
+            }
         }
 
         if (RoutePicker.isPinnedRouteOffline(computer.details)) {
@@ -553,7 +623,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
                         if (toastSuccess) {
                             // Open the app list after a successful pairing attempt
-                            doAppList(computer, true, false);
+                            startDesktop(freshDetails(computer));
                         }
                         else {
                             // Start polling again if we're still in the foreground
@@ -654,6 +724,37 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         }).start();
     }
 
+    private void openComputer(ComputerDetails computer) {
+        if (computer.pairState != PairState.PAIRED) {
+            doPair(computer, false);
+        }
+        else {
+            startDesktop(computer);
+        }
+    }
+
+    private void fitCards(AbsListView list) {
+        int width = ((View) list.getParent()).getWidth();
+        if (width == 0) {
+            return;
+        }
+        float dp = getResources().getDisplayMetrics().density;
+        int columns = Math.max(1, Math.min(pcGridAdapter.getCount(), (int) (width / (330 * dp))));
+        int side = Math.max((int) (10 * dp), (int) (width - columns * 440 * dp) / 2);
+        GridView grid = (GridView) list;
+        if (grid.getNumColumns() != columns) {
+            grid.setNumColumns(columns);
+        }
+        if (grid.getPaddingLeft() != side) {
+            grid.setPadding(side, grid.getPaddingTop(), side, grid.getPaddingBottom());
+        }
+    }
+
+    private ComputerDetails freshDetails(ComputerDetails computer) {
+        ComputerDetails fresh = managerBinder == null ? null : managerBinder.getComputer(computer.uuid);
+        return fresh == null ? computer : fresh;
+    }
+
     private void doAppList(ComputerDetails computer, boolean newlyPaired, boolean showHiddenGames) {
         if (computer.state == ComputerDetails.State.OFFLINE) {
             Toast.makeText(PcView.this, getResources().getString(R.string.error_pc_offline), Toast.LENGTH_SHORT).show();
@@ -687,6 +788,14 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
             case WOL_ID:
                 doWakeOnLan(computer.details);
+                return true;
+
+            case FILES_ID:
+                if (computer.details.activeAddress == null) {
+                    Toast.makeText(this, R.string.pair_pc_offline, Toast.LENGTH_SHORT).show();
+                } else {
+                    FilesActivity.open(this, computer.details);
+                }
                 return true;
 
             case ROUTE_ID:
@@ -833,6 +942,13 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     @Override
     public void receiveAbsListView(AbsListView listView) {
         listView.setAdapter(pcGridAdapter);
+        ((View) listView.getParent()).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> listView.post(() -> fitCards(listView)));
+        pcGridAdapter.registerDataSetObserver(new DataSetObserver() {
+            @Override
+            public void onChanged() {
+                fitCards(listView);
+            }
+        });
         listView.setOnItemClickListener(new OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
@@ -842,11 +958,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                     computer.details.state == ComputerDetails.State.OFFLINE) {
                     // Open the context menu if a PC is offline or refreshing
                     openContextMenu(arg1);
-                } else if (computer.details.pairState != PairState.PAIRED) {
-                    // Pair an unpaired machine by default
-                    doPair(computer.details, false);
                 } else {
-                    doAppList(computer.details, false, false);
+                    openComputer(computer.details);
                 }
             }
         });
@@ -871,7 +984,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
             ComputerDetails newDetails = new ComputerDetails(details);
             List<Object> newState = Arrays.<Object>asList(newDetails.name, newDetails.state, newDetails.pairState,
-                    newDetails.routeChoice, RoutePicker.getRouteInUse(newDetails));
+                    newDetails.routeChoice, RoutePicker.getRouteInUse(newDetails), newDetails.runningGameId != 0);
             if (newState.equals(shownState)) {
                 return false;
             }

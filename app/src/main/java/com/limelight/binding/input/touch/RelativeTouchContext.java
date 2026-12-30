@@ -32,6 +32,7 @@ public class RelativeTouchContext implements TouchContext {
     private final Handler handler;
     private CursorMover cursorMover;
     private float gameSpeed;
+    private boolean gameClicks = true;
     private double pendingX, pendingY;
 
     public interface CursorMover {
@@ -119,6 +120,10 @@ public class RelativeTouchContext implements TouchContext {
         this.gameSpeed = gameSpeed;
     }
 
+    public void setGameClicks(boolean gameClicks) {
+        this.gameClicks = gameClicks;
+    }
+
     private void moveInGame(int deltaX, int deltaY) {
         pendingX += deltaX * xFactor * gameSpeed;
         pendingY += deltaY * yFactor * gameSpeed;
@@ -149,9 +154,13 @@ public class RelativeTouchContext implements TouchContext {
         return gameSpeed > 0;
     }
 
+    private boolean canClick() {
+        return gameClicks || !isInGame();
+    }
+
     private boolean isTap(long eventTime)
     {
-        if (isInGame() || confirmedDrag || confirmedMove || confirmedScroll) {
+        if (!canClick() || confirmedDrag || confirmedMove || confirmedScroll) {
             return false;
         }
 
@@ -193,7 +202,7 @@ public class RelativeTouchContext implements TouchContext {
             distanceMoved = 0;
             pendingX = pendingY = 0;
 
-            if (actionIndex == 0 && !isInGame()) {
+            if (actionIndex == 0 && canClick()) {
                 // Start the timer for engaging a drag
                 startDragTimer();
             }

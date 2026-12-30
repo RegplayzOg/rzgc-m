@@ -74,6 +74,8 @@ public class NvConnection {
     private ClipboardSync.LocalClipboard localClipboard;
     private ClipboardSync.Listener clipboardListener;
     private volatile ClipboardSync clipboardSync;
+    private final HeldInput held = new HeldInput();
+    private StreamPace pace;
     private volatile boolean stopped;
     private volatile boolean terminated;
 
@@ -148,6 +150,29 @@ public class NvConnection {
         }
     }
 
+    public synchronized void setBackground(boolean background, Runnable onUnsupported) {
+        if (stopped) {
+            return;
+        }
+        if (pace == null) {
+            if (!background) {
+                return;
+            }
+            pace = new StreamPace(on -> new NvHTTP(context.serverAddress, context.httpsPort, uniqueId,
+                    context.serverCert, cryptoProvider).setStreamBackground(on), onUnsupported, 500);
+        }
+        pace.setBackground(background);
+    }
+
+    public void releaseHeld() {
+        for (short key : held.takeKeys()) {
+            pasteGate.key(key, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0, false);
+        }
+        for (byte button : held.takeButtons()) {
+            pasteGate.mouseButton(MouseButtonPacket.RELEASE_EVENT, button);
+        }
+    }
+
     public void focusLost() {
         pasteGate.flush();
         pullClipboard();
@@ -159,6 +184,11 @@ public class NvConnection {
 
     public void stop() {
         stopped = true;
+        synchronized (this) {
+            if (pace != null) {
+                pace.close();
+            }
+        }
 
         // Interrupt any pending connection. This is thread-safe.
         MoonBridge.interruptConnection();
@@ -564,6 +594,7 @@ public class NvConnection {
     {
         if (!isMonkey) {
             pasteGate.flush();
+            held.button(mouseButton, true);
             pasteGate.mouseButton(MouseButtonPacket.PRESS_EVENT, mouseButton);
         }
     }
@@ -571,6 +602,7 @@ public class NvConnection {
     public void sendMouseButtonUp(final byte mouseButton)
     {
         if (!isMonkey) {
+            held.button(mouseButton, false);
             pasteGate.mouseButton(MouseButtonPacket.RELEASE_EVENT, mouseButton);
             pointerReleased();
         }
@@ -615,6 +647,7 @@ public class NvConnection {
         if (isMonkey) {
             return 0;
         }
+        held.key(keyMap, keyDirection == KeyboardPacket.KEY_DOWN);
         int result = pasteGate.key(keyMap, keyDirection, modifier, flags, retries);
         ClipboardSync sync = clipboardSync;
         if (sync != null && PasteGate.isCopy(keyMap, keyDirection, modifier)) {

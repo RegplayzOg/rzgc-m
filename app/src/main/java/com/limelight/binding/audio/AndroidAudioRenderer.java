@@ -18,11 +18,30 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private final Context context;
     private final boolean enableAudioFx;
 
-    private AudioTrack track;
+    private volatile AudioTrack track;
+    private volatile boolean muted;
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
         this.enableAudioFx = enableAudioFx;
+    }
+
+    public void setMuted(boolean muted) {
+        this.muted = muted;
+        AudioTrack current = track;
+        if (current == null) {
+            return;
+        }
+        try {
+            if (muted) {
+                current.pause();
+                current.flush();
+            } else {
+                current.play();
+            }
+        } catch (IllegalStateException e) {
+            LimeLog.warning("Audio is already gone: " + e.getMessage());
+        }
     }
 
     private AudioTrack createAudioTrack(int channelConfig, int sampleRate, int bufferSize, boolean lowLatency) {
@@ -181,12 +200,19 @@ public class AndroidAudioRenderer implements AudioRenderer {
             // Couldn't create any audio track for playback
             return -2;
         }
+        if (muted) {
+            track.pause();
+        }
 
         return 0;
     }
 
     @Override
     public void playDecodedAudio(short[] audioData) {
+        if (muted) {
+            return;
+        }
+
         // Only queue up to 40 ms of pending audio data in addition to what AudioTrack is buffering for us.
         if (MoonBridge.getPendingAudioDuration() < 40) {
             // This will block until the write is completed. That can cause a backlog

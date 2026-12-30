@@ -50,6 +50,10 @@ public class PreferenceConfiguration {
     private static final String SHOW_FLOATING_KEYS_PREF_STRING = "checkbox_show_floating_keys";
     private static final String CLIPBOARD_SYNC_PREF_STRING = "checkbox_clipboard_sync";
     private static final String ENABLE_PIP_PREF_STRING = "checkbox_enable_pip";
+    public static final String BACKGROUND_PREF_STRING = "list_background_minutes";
+    public static final int BACKGROUND_OFF = 0;
+    public static final int BACKGROUND_ALWAYS = -1;
+    private static final int DEFAULT_BACKGROUND_MINUTES = 30;
     private static final String ENABLE_PERF_OVERLAY_STRING = "checkbox_enable_perf_overlay";
     private static final String BIND_ALL_USB_STRING = "checkbox_usb_bind_all";
     private static final String MOUSE_EMULATION_STRING = "checkbox_mouse_emulation";
@@ -137,6 +141,7 @@ public class PreferenceConfiguration {
     public boolean showGuideButton;
     public boolean enableHdr;
     public boolean enablePip;
+    public int backgroundMinutes;
     public boolean showFloatingKeys;
     public boolean clipboardSync;
     public boolean enablePerfOverlay;
@@ -447,6 +452,14 @@ public class PreferenceConfiguration {
                 Build.FINGERPRINT.contains("PPR1.180610.011/4079208_2235.1395");
     }
 
+    public static int backgroundMinutes(SharedPreferences prefs) {
+        try {
+            return Integer.parseInt(prefs.getString(BACKGROUND_PREF_STRING, Integer.toString(DEFAULT_BACKGROUND_MINUTES)));
+        } catch (NumberFormatException e) {
+            return DEFAULT_BACKGROUND_MINUTES;
+        }
+    }
+
     public static PreferenceConfiguration readPreferences(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         PreferenceConfiguration config = new PreferenceConfiguration();
@@ -589,6 +602,7 @@ public class PreferenceConfiguration {
         config.showFloatingKeys = prefs.getBoolean(SHOW_FLOATING_KEYS_PREF_STRING, true);
         config.clipboardSync = prefs.getBoolean(CLIPBOARD_SYNC_PREF_STRING, true);
         config.enablePip = prefs.getBoolean(ENABLE_PIP_PREF_STRING, DEFAULT_ENABLE_PIP);
+        config.backgroundMinutes = backgroundMinutes(prefs);
         config.enablePerfOverlay = prefs.getBoolean(ENABLE_PERF_OVERLAY_STRING, DEFAULT_ENABLE_PERF_OVERLAY);
         config.bindAllUsb = prefs.getBoolean(BIND_ALL_USB_STRING, DEFAULT_BIND_ALL_USB);
         config.mouseEmulation = prefs.getBoolean(MOUSE_EMULATION_STRING, DEFAULT_MOUSE_EMULATION);

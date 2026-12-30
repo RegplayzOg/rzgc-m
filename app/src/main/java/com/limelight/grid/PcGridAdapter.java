@@ -11,22 +11,27 @@ import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.ui.MoonView;
+import com.limelight.ui.Night;
 import com.limelight.ui.RoutePicker;
 
 import java.util.Collections;
 import java.util.Comparator;
 
 public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
-    public interface RouteClickListener {
+    public interface CardListener {
         void onRouteClick(PcView.ComputerObject computer);
         void onSwitchToAutoClick(PcView.ComputerObject computer);
+        void onOpenClick(PcView.ComputerObject computer);
+        void onFilesClick(PcView.ComputerObject computer);
+        void onMoreClick(PcView.ComputerObject computer, View card);
     }
 
-    private final RouteClickListener routeClickListener;
+    private final CardListener cardListener;
 
-    public PcGridAdapter(Context context, PreferenceConfiguration prefs, RouteClickListener routeClickListener) {
+    public PcGridAdapter(Context context, PreferenceConfiguration prefs, CardListener cardListener) {
         super(context, getLayoutIdForPreferences(prefs));
-        this.routeClickListener = routeClickListener;
+        this.cardListener = cardListener;
     }
 
     private static int getLayoutIdForPreferences(PreferenceConfiguration prefs) {
@@ -58,45 +63,55 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
 
     @Override
     public void populateView(View parentView, ImageView imgView, ProgressBar prgView, TextView txtView, ImageView overlayView, PcView.ComputerObject obj) {
-        imgView.setImageResource(R.drawable.ic_computer);
-        if (obj.shownDetails.state == ComputerDetails.State.ONLINE) {
-            imgView.setAlpha(1.0f);
+        final ComputerDetails.State state = obj.shownDetails.state;
+        final boolean paired = obj.shownDetails.pairState == PairingManager.PairState.PAIRED;
+        final boolean online = state == ComputerDetails.State.ONLINE;
+        MoonView moon = (MoonView) imgView;
+        int status;
+        int action;
+        if (state == ComputerDetails.State.UNKNOWN) {
+            moon.search();
+            status = R.string.pc_status_searching;
+            action = R.string.pc_wait;
+        }
+        else if (!online) {
+            moon.show(0);
+            status = R.string.pc_status_offline;
+            action = R.string.pc_wake;
+        }
+        else if (!paired) {
+            moon.show(0.5f);
+            status = R.string.pc_status_unpaired;
+            action = R.string.pc_pair;
         }
         else {
-            imgView.setAlpha(0.4f);
+            moon.show(1);
+            boolean running = obj.shownDetails.runningGameId != 0;
+            status = running ? R.string.pc_status_running : R.string.pc_status_ready;
+            action = running ? R.string.pc_continue : R.string.pc_open;
         }
 
-        if (obj.shownDetails.state == ComputerDetails.State.UNKNOWN) {
-            prgView.setVisibility(View.VISIBLE);
-        }
-        else {
-            prgView.setVisibility(View.INVISIBLE);
-        }
-
+        prgView.setVisibility(View.GONE);
         txtView.setText(obj.shownDetails.name);
-        if (obj.shownDetails.state == ComputerDetails.State.ONLINE) {
-            txtView.setAlpha(1.0f);
-        }
-        else {
-            txtView.setAlpha(0.4f);
-        }
-
-        if (obj.shownDetails.state == ComputerDetails.State.OFFLINE) {
-            overlayView.setImageResource(R.drawable.ic_pc_offline);
-            overlayView.setAlpha(0.4f);
-            overlayView.setVisibility(View.VISIBLE);
-        }
-        // We must check if the status is exactly online and unpaired
-        // to avoid colliding with the loading spinner when status is unknown
-        else if (obj.shownDetails.state == ComputerDetails.State.ONLINE &&
-                obj.shownDetails.pairState == PairingManager.PairState.NOT_PAIRED) {
+        if (online && !paired) {
             overlayView.setImageResource(R.drawable.ic_lock);
-            overlayView.setAlpha(1.0f);
             overlayView.setVisibility(View.VISIBLE);
         }
         else {
             overlayView.setVisibility(View.GONE);
         }
+
+        ((TextView) parentView.findViewById(R.id.grid_status)).setText(status);
+        TextView open = parentView.findViewById(R.id.grid_open);
+        open.setText(action);
+        open.setEnabled(state != ComputerDetails.State.UNKNOWN);
+        open.setBackgroundResource(online ? R.drawable.button_moon : R.drawable.button_quiet);
+        open.setTextColor(online ? Night.INK : state == ComputerDetails.State.UNKNOWN ? Night.DIM : Night.TEXT);
+        open.setOnClickListener(v -> cardListener.onOpenClick(obj));
+        View files = parentView.findViewById(R.id.grid_files);
+        files.setVisibility(online && paired ? View.VISIBLE : View.GONE);
+        files.setOnClickListener(v -> cardListener.onFilesClick(obj));
+        parentView.findViewById(R.id.grid_more).setOnClickListener(v -> cardListener.onMoreClick(obj, parentView));
 
         populateRoute(parentView, obj);
     }
@@ -110,7 +125,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         routeView.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                routeClickListener.onRouteClick(obj);
+                cardListener.onRouteClick(obj);
             }
         });
 
@@ -124,7 +139,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         autoView.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                routeClickListener.onSwitchToAutoClick(obj);
+                cardListener.onSwitchToAutoClick(obj);
             }
         });
     }

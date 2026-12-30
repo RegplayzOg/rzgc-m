@@ -127,6 +127,21 @@
         <item>smoothness</item>
     </string-array>
 
+    <string-array name="background_names">
+        <item>@string/background_off</item>
+        <item>@string/background_10</item>
+        <item>@string/background_30</item>
+        <item>@string/background_120</item>
+        <item>@string/background_always</item>
+    </string-array>
+    <string-array name="background_values" translatable="false">
+        <item>0</item>
+        <item>10</item>
+        <item>30</item>
+        <item>120</item>
+        <item>-1</item>
+    </string-array>
+
     <string-array name="analog_scrolling_names">
         <item>@string/analogscroll_none</item>
         <item>@string/analogscroll_right</item>

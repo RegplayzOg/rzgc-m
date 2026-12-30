@@ -15,6 +15,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
+import com.limelight.ui.files.FilesActivity;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
@@ -313,6 +314,18 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         TextView label = findViewById(R.id.appListText);
         setTitle(computerName);
         label.setText(computerName);
+
+        findViewById(R.id.filesButton).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ComputerDetails target = computer;
+                if (target == null || target.state == ComputerDetails.State.OFFLINE || target.activeAddress == null) {
+                    Toast.makeText(AppView.this, R.string.pair_pc_offline, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                FilesActivity.open(AppView.this, target);
+            }
+        });
 
         // Bind to the computer manager service
         bindService(new Intent(this, ComputerManagerService.class), serviceConnection,

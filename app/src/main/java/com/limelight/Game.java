@@ -1,6 +1,18 @@
 package com.limelight;
 
 
+import com.limelight.utils.DefaultNetworkWatch;
+import com.limelight.ui.ReconnectView;
+import com.limelight.nvstream.DropRules;
+import com.limelight.computers.PcFinder;
+import android.view.ViewGroup;
+import android.view.PixelCopy;
+import android.graphics.Bitmap;
+import com.limelight.background.BackgroundStream;
+import android.Manifest;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.TextUtils;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.audio.AndroidAudioRenderer;
 import com.limelight.binding.clipboard.AndroidClipboard;
@@ -18,6 +30,7 @@ import com.limelight.binding.video.CrashListener;
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.binding.video.PerfOverlayListener;
+import com.limelight.files.Transfers;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.NvConnectionListener;
 import com.limelight.nvstream.StreamConfiguration;
@@ -33,6 +46,7 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
+import com.limelight.ui.files.FilesOverStreamActivity;
 import com.limelight.ui.keys.FloatingKeysController;
 import com.limelight.ui.keys.KeySender;
 import com.limelight.ui.keys.PanelActions;
@@ -101,7 +115,8 @@ import java.util.Set;
 public class Game extends Activity implements SurfaceHolder.Callback,
         OnGenericMotionListener, OnTouchListener, NvConnectionListener, EvdevListener,
         OnSystemUiVisibilityChangeListener, GameGestures, StreamView.InputCallbacks,
-        PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
+        PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener,
+        BackgroundStream.Owner {
     private int lastButtonState = 0;
 
     // Only 2 touches are supported
@@ -134,6 +149,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean autoEnterPip = false;
     private boolean surfaceCreated = false;
     private boolean attemptedConnection = false;
+    private static final long UNSUPPORTED_LIMIT_MS = 60000;
+    private static final int VIDEO_RETRIES = 8;
+    private boolean inBackground;
+    private boolean reconnectOnReturn;
+    private static final String EXTRA_RETRY_UNTIL = "RetryUntil";
+    private static final String EXTRA_QUICK_DROPS = "QuickDrops";
+    private static final long WATCH_MS = 500;
+    private static Bitmap lastPicture;
+    private ReconnectView reconnectView;
+    private PcFinder finder;
+    private boolean reconnecting;
+    private boolean stalled;
+    private long startedAt;
+    private DefaultNetworkWatch networkWatch;
+    private AndroidAudioRenderer audioRenderer;
+    private final Handler returnHandler = new Handler(Looper.getMainLooper());
     private int suppressPipRefCount = 0;
     private String pcName;
     private String appName;
@@ -230,8 +261,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         setContentView(R.layout.activity_game);
 
         // Start the spinner
-        spinner = SpinnerDialog.displayDialog(this, getResources().getString(R.string.conn_establishing_title),
-                getResources().getString(R.string.conn_establishing_msg), true);
+        if (isRetrying()) {
+            showReconnecting();
+        }
+        else {
+            spinner = SpinnerDialog.displayDialog(this, getResources().getString(R.string.conn_establishing_title),
+                    getResources().getString(R.string.conn_establishing_msg), true);
+        }
 
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
@@ -381,19 +417,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         int appId = Game.this.getIntent().getIntExtra(EXTRA_APP_ID, StreamConfiguration.INVALID_APP_ID);
         String uniqueId = Game.this.getIntent().getStringExtra(EXTRA_UNIQUEID);
         boolean appSupportsHdr = Game.this.getIntent().getBooleanExtra(EXTRA_APP_HDR, false);
-        byte[] derCertData = Game.this.getIntent().getByteArrayExtra(EXTRA_SERVER_CERT);
 
         app = new NvApp(appName != null ? appName : "app", appId, appSupportsHdr);
 
-        X509Certificate serverCert = null;
-        try {
-            if (derCertData != null) {
-                serverCert = (X509Certificate) CertificateFactory.getInstance("X.509")
-                        .generateCertificate(new ByteArrayInputStream(derCertData));
-            }
-        } catch (CertificateException e) {
-            e.printStackTrace();
-        }
+        X509Certificate serverCert = readServerCert();
 
         if (appId == StreamConfiguration.INVALID_APP_ID) {
             finish();
@@ -581,7 +608,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     REFERENCE_HORIZ_RES, REFERENCE_VERT_RES,
                     streamView, prefConfig);
         }
-        applyLookSpeed();
+        applyPadTouch();
 
         if (prefConfig.onscreenController) {
             // create virtual onscreen controller
@@ -667,7 +694,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             @Override
             public void onPadStateChanged() {
                 cancelTouches();
-                applyLookSpeed();
+                applyPadTouch();
                 updateControllers();
                 floatingKeys.refreshActions();
             }
@@ -759,6 +786,23 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
 
             @Override
+            public boolean isTouchClickOn() {
+                return pad.isTouchClickOn();
+            }
+
+            @Override
+            public void setTouchClickOn(boolean on) {
+                cancelTouches();
+                pad.setTouchClickOn(on);
+                applyPadTouch();
+            }
+
+            @Override
+            public void browseFiles() {
+                FilesOverStreamActivity.open(Game.this, getIntent());
+            }
+
+            @Override
             public boolean isZoomSupported() {
                 return ZoomController.isSupported();
             }
@@ -795,10 +839,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         });
     }
 
-    private void applyLookSpeed() {
+    private void applyPadTouch() {
         for (RelativeTouchContext context : padTouchContextMap) {
             if (context != null) {
                 context.setGameSpeed(pad != null ? pad.getLookSpeed() / 100f : 1f);
+                context.setGameClicks(pad == null || pad.isTouchClickOn());
             }
         }
     }
@@ -969,7 +1014,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void updatePipAutoEnter() {
-        if (!prefConfig.enablePip) {
+        if (!prefConfig.enablePip || isDestroyed()) {
             return;
         }
 
@@ -1408,6 +1453,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     protected void onDestroy() {
         super.onDestroy();
 
+        returnHandler.removeCallbacksAndMessages(null);
+        stopLooking();
+        stopWatching();
+        BackgroundStream.end(this, this);
+        if (conn != null) {
+            displayedFailureDialog = true;
+            stopConnection();
+        }
         if (controllerHandler != null) {
             controllerHandler.destroy();
         }
@@ -1459,6 +1512,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             floatingKeys.onPause();
         }
         if (conn != null) {
+            conn.releaseHeld();
             conn.pullClipboard();
         }
         if (isFinishing()) {
@@ -1475,9 +1529,344 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (inBackground) {
+            comeBack();
+        }
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
 
+        if (isChangingConfigurations()) {
+            displayedFailureDialog = true;
+            stopConnection();
+            return;
+        }
+        if (reconnecting) {
+            stopLooking();
+            reconnecting = false;
+            inBackground = true;
+            reconnectOnReturn = true;
+            return;
+        }
+        if (canStayConnected() && !isInPip()) {
+            goToBackground();
+            return;
+        }
+        leaveStream();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        Intent now = getIntent();
+        if (TextUtils.equals(now.getStringExtra(EXTRA_PC_UUID), intent.getStringExtra(EXTRA_PC_UUID))
+                && now.getIntExtra(EXTRA_APP_ID, 0) == intent.getIntExtra(EXTRA_APP_ID, 0)) {
+            return;
+        }
+        setIntent(intent);
+        inBackground = false;
+        stopLooking();
+        lastPicture = null;
+        displayedFailureDialog = true;
+        stopConnection();
+        recreate();
+    }
+
+    private boolean isInPip() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+    }
+
+    private boolean canStayConnected() {
+        return conn != null && !isFinishing() && !displayedFailureDialog
+                && prefConfig.backgroundMinutes != PreferenceConfiguration.BACKGROUND_OFF;
+    }
+
+    private void goToBackground() {
+        if (inBackground) {
+            return;
+        }
+        inBackground = true;
+        decoderRenderer.pause();
+        if (audioRenderer != null) {
+            audioRenderer.setMuted(true);
+        }
+        controllerHandler.setAsleep(true);
+        holdWifi(false);
+        Transfers.setStreaming(false);
+        long limit = prefConfig.backgroundMinutes == PreferenceConfiguration.BACKGROUND_ALWAYS
+                ? BackgroundStream.NO_LIMIT : prefConfig.backgroundMinutes * 60000L;
+        Intent back = new Intent(getIntent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        BackgroundStream.begin(this, this, back, pcName, limit);
+        if (connected) {
+            slowDown();
+        }
+    }
+
+    private void slowDown() {
+        conn.setBackground(true, () -> runOnUiThread(() -> BackgroundStream.shorten(this, UNSUPPORTED_LIMIT_MS)));
+    }
+
+    private void comeBack() {
+        inBackground = false;
+        BackgroundStream.end(this, this);
+        if (reconnectOnReturn) {
+            reconnect();
+            return;
+        }
+        holdWifi(true);
+        controllerHandler.setAsleep(false);
+        if (audioRenderer != null) {
+            audioRenderer.setMuted(false);
+        }
+        conn.setBackground(false, null);
+        Transfers.setStreaming(connected);
+        if (surfaceCreated) {
+            showVideoAgain(VIDEO_RETRIES);
+        }
+        hideSystemUi(500);
+    }
+
+    private void showVideoAgain(final int tries) {
+        if (inBackground || !surfaceCreated || isFinishing() || decoderRenderer.resume()) {
+            return;
+        }
+        if (tries > 0) {
+            returnHandler.postDelayed(() -> showVideoAgain(tries - 1), 400);
+            return;
+        }
+        reconnect();
+    }
+
+    private void loseInBackground() {
+        displayedFailureDialog = true;
+        reconnectOnReturn = true;
+        stopConnection();
+        BackgroundStream.end(this, this);
+    }
+
+    private void reconnect() {
+        if (reconnecting || isFinishing() || isDestroyed()) {
+            return;
+        }
+        reconnecting = true;
+        reconnectOnReturn = false;
+        displayedFailureDialog = true;
+        long now = SystemClock.elapsedRealtime();
+        final long until = isRetrying() ? retryUntil() : now + DropRules.RETRY_MS;
+        int before = getIntent().getIntExtra(EXTRA_QUICK_DROPS, 0);
+        final int quickDrops = startedAt == 0 ? before : DropRules.countQuickDrops(before, now - startedAt);
+        stopWatching();
+        keepPicture();
+        stopConnection();
+        if (DropRules.isHopeless(quickDrops)) {
+            giveUp(getString(R.string.reconnecting_unstable));
+            return;
+        }
+        showReconnecting();
+        stopLooking();
+        Intent from = getIntent();
+        finder = PcFinder.forPc(this, from.getStringExtra(EXTRA_PC_UUID),
+                new ComputerDetails.AddressTuple(from.getStringExtra(EXTRA_HOST), from.getIntExtra(EXTRA_PORT, NvHTTP.DEFAULT_HTTP_PORT)),
+                readServerCert(), from.getStringExtra(EXTRA_UNIQUEID), until, new PcFinder.Listener() {
+            @Override
+            public void onFound(ComputerDetails.AddressTuple address, int httpsPort) {
+                setIntent(new Intent(getIntent())
+                        .putExtra(EXTRA_HOST, address.address).putExtra(EXTRA_PORT, address.port)
+                        .putExtra(EXTRA_HTTPS_PORT, httpsPort)
+                        .putExtra(EXTRA_RETRY_UNTIL, until).putExtra(EXTRA_QUICK_DROPS, quickDrops));
+                recreate();
+            }
+
+            @Override
+            public void onGaveUp() {
+                giveUp(getString(R.string.reconnecting_failed, pcLabel()));
+            }
+        });
+        finder.start(startedAt == 0 ? 1000 : 0);
+    }
+
+    private void giveUp(String why) {
+        reconnecting = false;
+        lastPicture = null;
+        hideReconnecting();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Dialog.displayDialog(this, getResources().getString(R.string.conn_terminated_title), why, true);
+    }
+
+    private long retryUntil() {
+        return getIntent().getLongExtra(EXTRA_RETRY_UNTIL, 0);
+    }
+
+    private boolean isRetrying() {
+        return retryUntil() > SystemClock.elapsedRealtime();
+    }
+
+    private String pcLabel() {
+        String name = getIntent().getStringExtra(EXTRA_PC_NAME);
+        return name == null ? getString(R.string.reconnecting_your_pc) : name;
+    }
+
+    private X509Certificate readServerCert() {
+        byte[] encoded = getIntent().getByteArrayExtra(EXTRA_SERVER_CERT);
+        if (encoded == null) {
+            return null;
+        }
+        try {
+            return (X509Certificate) CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(encoded));
+        } catch (CertificateException e) {
+            return null;
+        }
+    }
+
+    private void keepPicture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !surfaceCreated || startedAt == 0
+                || inBackground || streamView.getWidth() < 2 || streamView.getHeight() < 2) {
+            return;
+        }
+        final Bitmap picture = Bitmap.createBitmap(streamView.getWidth() / 2, streamView.getHeight() / 2, Bitmap.Config.ARGB_8888);
+        try {
+            PixelCopy.request(streamView, picture, result -> {
+                if (result == PixelCopy.SUCCESS && reconnecting) {
+                    lastPicture = picture;
+                }
+            }, returnHandler);
+        } catch (IllegalArgumentException e) {
+            LimeLog.info("No picture to keep: " + e.getMessage());
+        }
+    }
+
+    private void showReconnecting() {
+        if (reconnectView != null) {
+            return;
+        }
+        reconnectView = new ReconnectView(this, pcLabel(), lastPicture, () -> {
+            stopLooking();
+            lastPicture = null;
+            leaveStream();
+        });
+        addContentView(reconnectView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void hideReconnecting() {
+        if (reconnectView != null) {
+            reconnectView.leave();
+            reconnectView = null;
+        }
+    }
+
+    private void stopLooking() {
+        if (finder != null) {
+            finder.stop();
+            finder = null;
+        }
+    }
+
+    private void startWatching() {
+        stopWatching();
+        startedAt = SystemClock.elapsedRealtime();
+        networkWatch = new DefaultNetworkWatch(this);
+        returnHandler.postDelayed(watch, WATCH_MS);
+    }
+
+    private void stopWatching() {
+        returnHandler.removeCallbacks(watch);
+        showStalled(false);
+        if (networkWatch != null) {
+            networkWatch.stop();
+            networkWatch = null;
+        }
+    }
+
+    private final Runnable watch = this::watchStream;
+
+    private void watchStream() {
+        if (!connected || networkWatch == null) {
+            return;
+        }
+        long lastFrame = decoderRenderer.getLastFrameAt();
+        if (lastFrame > startedAt && reconnectView != null) {
+            getIntent().removeExtra(EXTRA_RETRY_UNTIL);
+            lastPicture = null;
+            hideReconnecting();
+        }
+        boolean silent = lastFrame > startedAt && !inBackground
+                && SystemClock.elapsedRealtime() - lastFrame > DropRules.STALL_MS;
+        showStalled(silent);
+        if (!silent) {
+            networkWatch.settle(lastFrame);
+        }
+        else if (networkWatch.hasMovedFor(DropRules.STALL_MS)) {
+            LimeLog.warning("The network changed and the stream went quiet");
+            conn.connectionLost();
+            reconnect();
+            return;
+        }
+        returnHandler.postDelayed(watch, reconnectView != null ? 60 : WATCH_MS);
+    }
+
+    private void showStalled(boolean show) {
+        if (stalled == show) {
+            return;
+        }
+        stalled = show;
+        if (show) {
+            notificationOverlayView.setText(R.string.stream_stalled);
+        }
+        if (!isHidingOverlays) {
+            notificationOverlayView.setVisibility(show ? View.VISIBLE : requestedNotificationOverlayVisibility);
+        }
+    }
+
+    @Override
+    public void onBackgroundLimit() {
+        if (inBackground) {
+            loseInBackground();
+        }
+    }
+
+    @Override
+    public void onBackgroundDisconnect() {
+        if (inBackground) {
+            leaveStream();
+        }
+    }
+
+    private void holdWifi(boolean hold) {
+        try {
+            for (WifiManager.WifiLock lock : new WifiManager.WifiLock[] {highPerfWifiLock, lowLatencyWifiLock}) {
+                if (lock != null && hold != lock.isHeld()) {
+                    if (hold) {
+                        lock.acquire();
+                    } else {
+                        lock.release();
+                    }
+                }
+            }
+        } catch (SecurityException e) {
+            LimeLog.warning("Wi-Fi lock refused: " + e.getMessage());
+        }
+    }
+
+    private void askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || prefConfig.backgroundMinutes == PreferenceConfiguration.BACKGROUND_OFF
+                || tombstonePrefs.getBoolean("AskedNotifications", false)
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        tombstonePrefs.edit().putBoolean("AskedNotifications", true).apply();
+        requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 0);
+    }
+
+    private void leaveStream() {
+        stopLooking();
+        BackgroundStream.end(this, this);
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
 
@@ -2657,6 +3046,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 clipboard.stop();
             }
             connecting = connected = false;
+            Transfers.setStreaming(false);
             updatePipAutoEnter();
 
             controllerHandler.stop();
@@ -2679,6 +3069,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
+        if (isRetrying()) {
+            LimeLog.warning("Not reconnected yet: " + stage + " " + errorCode);
+            runOnUiThread(() -> {
+                if (displayedFailureDialog) {
+                    return;
+                }
+                if (inBackground) {
+                    loseInBackground();
+                }
+                else {
+                    reconnect();
+                }
+            });
+            return;
+        }
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
@@ -2691,7 +3097,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     spinner = null;
                 }
 
-                if (!displayedFailureDialog) {
+                if (!displayedFailureDialog && inBackground) {
+                    loseInBackground();
+                }
+                else if (!displayedFailureDialog) {
                     displayedFailureDialog = true;
                     LimeLog.severe(stage + " failed: " + errorCode);
 
@@ -2721,6 +3130,23 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public void connectionTerminated(final int errorCode) {
         conn.connectionLost();
 
+        if (DropRules.isDrop(errorCode, isRetrying())) {
+            LimeLog.warning("Connection lost: " + errorCode);
+            runOnUiThread(() -> {
+                if (displayedFailureDialog) {
+                    return;
+                }
+                setInputGrabState(false);
+                if (inBackground) {
+                    loseInBackground();
+                }
+                else {
+                    reconnect();
+                }
+            });
+            return;
+        }
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
@@ -2738,8 +3164,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // Ungrab input
                 setInputGrabState(false);
 
-                if (!displayedFailureDialog) {
+                if (!displayedFailureDialog && inBackground
+                        && errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
+                    loseInBackground();
+                }
+                else if (!displayedFailureDialog) {
                     displayedFailureDialog = true;
+                    hideReconnecting();
                     LimeLog.severe("Connection terminated: " + errorCode);
                     stopConnection();
 
@@ -2825,7 +3256,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     requestedNotificationOverlayVisibility = View.GONE;
                 }
 
-                if (!isHidingOverlays) {
+                if (!isHidingOverlays && !stalled) {
                     notificationOverlayView.setVisibility(requestedNotificationOverlayVisibility);
                 }
             }
@@ -2844,6 +3275,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 connected = true;
                 connecting = false;
+                if (isFinishing() || isDestroyed()) {
+                    stopConnection();
+                    return;
+                }
+                Transfers.setStreaming(!inBackground);
+                if (inBackground) {
+                    slowDown();
+                }
+                else {
+                    askForNotifications();
+                }
+                startWatching();
                 updatePipAutoEnter();
 
                 if (floatingKeys != null) {
@@ -2896,6 +3339,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void displayMessage(final String message) {
+        if (isRetrying()) {
+            LimeLog.info("While reconnecting: " + message);
+            return;
+        }
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -2959,8 +3406,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             UiHelper.notifyStreamConnecting(Game.this);
 
             decoderRenderer.setRenderTarget(holder);
-            conn.start(new AndroidAudioRenderer(Game.this, prefConfig.enableAudioFx),
-                    decoderRenderer, Game.this);
+            audioRenderer = new AndroidAudioRenderer(Game.this, prefConfig.enableAudioFx);
+            conn.start(audioRenderer, decoderRenderer, Game.this);
+        }
+        else {
+            decoderRenderer.setRenderTarget(holder);
+            showVideoAgain(VIDEO_RETRIES);
         }
     }
 
@@ -3011,7 +3462,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             throw new IllegalStateException("Surface destroyed before creation!");
         }
 
-        if (attemptedConnection) {
+        surfaceCreated = false;
+        returnHandler.removeCallbacksAndMessages(null);
+
+        if (attemptedConnection && canStayConnected()) {
+            decoderRenderer.pause();
+        }
+        else if (attemptedConnection) {
             // Let the decoder know immediately that the surface is gone
             decoderRenderer.prepareForStop();
 

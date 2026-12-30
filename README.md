@@ -1,35 +1,39 @@
-# Moonlight Android
+# rzgc-m
 
-[![AppVeyor Build Status](https://ci.appveyor.com/api/projects/status/232a8tadrrn8jv0k/branch/master?svg=true)](https://ci.appveyor.com/project/cgutman/moonlight-android/branch/master)
-[![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-android/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-android/)
+Your PC's desktop and files on your phone, over your home network or Tailscale. rzgc-m is a fork of [Moonlight for Android](https://github.com/moonlight-stream/moonlight-android), and it works with [Apollo](https://github.com/ClassicOldSong/Apollo) and [Sunshine](https://github.com/LizardByte/Sunshine).
 
-[Moonlight for Android](https://moonlight-stream.org) is an open source client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
+The version for Windows and Linux is [rzgc](https://github.com/RegplayzOg/rzgc).
 
-Moonlight for Android will allow you to stream your full collection of games from your Windows PC to your Android device,
-whether in your own home or over the internet.
+![Your PCs, their folders and choosing files](docs/screens/app.png)
 
-Moonlight also has a [PC client](https://github.com/moonlight-stream/moonlight-qt) and [iOS/tvOS client](https://github.com/moonlight-stream/moonlight-ios).
+## What is different from Moonlight
 
-You can follow development on our [Discord server](https://moonlight-stream.org/discord) and help translate Moonlight into your language on [Weblate](https://hosted.weblate.org/projects/moonlight/moonlight-android/).
+- **One tap to your desktop.** There is no list of apps in between.
+- **A real keyboard.** A small floating button opens live typing, function keys, held keys and your own key combinations.
+- **A keyboard and mouse controller for games.** It has a WASD stick, jump, clicks and any key you add. You can press several buttons at once, aim while you hold a key, and save a loadout for each game.
+- **Pinch to zoom.** The picture stays where you leave it, so you can zoom in and type.
+- **It stays connected.** Switch to another app and come back to the same stream. If the network drops, it reconnects by itself.
+- **Home and Tailscale without pairing twice.** Each PC keeps all its addresses, and you can switch between them.
+- **Shared clipboard.** Text you copy on one device can be pasted on the other. This needs Apollo.
+- **A file browser.** Look through the PC's folders, open pictures and text, and copy files in both directions. This needs a PC server with file support. The normal versions of Apollo and Sunshine don't have it yet.
 
-## Downloads
-* [Google Play Store](https://play.google.com/store/apps/details?id=com.limelight)
-* [Amazon App Store](https://www.amazon.com/gp/product/B00JK4MFN2)
-* [F-Droid](https://f-droid.org/packages/com.limelight)
-* [APK](https://github.com/moonlight-stream/moonlight-android/releases)
+![The game controller](docs/screens/controller.png)
+
+![Loadouts and controller settings](docs/screens/menu.png)
+
+## Install
+
+Download the APK from the [latest release](https://github.com/RegplayzOg/rzgc-m/releases/latest) and open it on your phone. It needs Android 5.0 or newer. It installs next to the normal Moonlight app and does not replace it.
+
+If you have Moonlight Keys, rzgc-m installs over it and keeps your paired PCs and settings.
 
 ## Building
-* Install Android Studio and the Android NDK
-* Run ‘git submodule update --init --recursive’ from within moonlight-android/
-* In moonlight-android/, create a file called ‘local.properties’. Add an ‘ndk.dir=’ property to the local.properties file and set it equal to your NDK directory.
-* Build the APK using Android Studio or gradle
 
-## Authors
+1. Install JDK 21, the Android SDK and the Android NDK.
+2. Run `git submodule update --init --recursive`.
+3. Create `local.properties` with an `sdk.dir=` line that points to your Android SDK.
+4. Run `./gradlew assembleNonRootDebug`.
 
-* [Cameron Gutman](https://github.com/cgutman)  
-* [Diego Waxemberg](https://github.com/dwaxemberg)  
-* [Aaron Neyer](https://github.com/Aaronneyer)  
-* [Andrew Hennessy](https://github.com/yetanothername)
+## Credits and license
 
-Moonlight is the work of students at [Case Western](http://case.edu) and was
-started as a project at [MHacks](http://mhacks.org).
+rzgc-m is built on [Moonlight for Android](https://github.com/moonlight-stream/moonlight-android) by Cameron Gutman, Diego Waxemberg, Aaron Neyer, Andrew Hennessy and the Moonlight contributors, and is not affiliated with it. Like Moonlight, it is free software under the [GNU General Public License v3](LICENSE.txt).

@@ -1,5 +1,7 @@
 package com.limelight;
 
+import com.limelight.background.BackgroundStream;
+import com.limelight.utils.DesktopApp;
 import android.app.Activity;
 import android.app.Service;
 import android.content.ComponentName;
@@ -126,6 +128,10 @@ public class ShortcutTrampoline extends Activity {
 
                                         if (details.state == ComputerDetails.State.ONLINE && details.pairState == PairingManager.PairState.PAIRED) {
                                             
+                                            if (app == null) {
+                                                app = DesktopApp.pick(DesktopApp.cached(getCacheDir(), details), details.runningGameId);
+                                            }
+
                                             // Launch game if provided app ID, otherwise launch app view
                                             if (app != null) {
                                                 if (details.runningGameId == 0 || details.runningGameId == app.getAppId()) {
@@ -353,6 +359,14 @@ public class ShortcutTrampoline extends Activity {
                         true);
                 return;
             }
+        }
+
+        Intent back = BackgroundStream.wayBack();
+        if (back != null && uuidString.equalsIgnoreCase(back.getStringExtra(Game.EXTRA_PC_UUID))
+                && (app == null || app.getAppId() == back.getIntExtra(Game.EXTRA_APP_ID, 0))) {
+            startActivity(back);
+            finish();
+            return;
         }
 
         // Bind to the computer manager service

@@ -37,6 +37,10 @@ public interface PanelActions {
 
     void setLookSpeed(int percent);
 
+    boolean isTouchClickOn();
+
+    void setTouchClickOn(boolean on);
+
     boolean isZoomSupported();
 
     float getZoom();
@@ -50,4 +54,6 @@ public interface PanelActions {
     void onPanelAreaChanged(int coveredBottomPx);
 
     void onPanelOpened();
+
+    void browseFiles();
 }

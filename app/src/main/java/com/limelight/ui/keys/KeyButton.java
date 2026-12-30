@@ -318,7 +318,7 @@ class KeyButton extends View {
         float inset = dp(PanelStyle.GAP_DP) / 2f;
         int color = fillColor();
         if (isPressed()) {
-            color = color == 0 ? 0x33FFFFFF : PanelStyle.blend(color, tone == TONE_PRIMARY ? 0xFF6D7480 : 0xFFFFFFFF, 0.3f);
+            color = color == 0 ? 0x33FFFFFF : PanelStyle.blend(color, tone == TONE_PRIMARY ? 0xFF5D6CA0 : 0xFFFFFFFF, 0.3f);
         }
         if (color != 0) {
             fill.setColor(color);

@@ -157,7 +157,7 @@ final class PadEditor {
                 pad.finishEditing();
             }
         });
-        done.setBackground(background(0xFF2F7DE1, 0xFF8DB8F5));
+        done.setBackground(background(0xFF3F7FEA, 0xFF9CC0FF));
 
         hint = new TextView(activity);
         hint.setTextColor(0xCCFFFFFF);
@@ -188,7 +188,7 @@ final class PadEditor {
     private LinearLayout panel() {
         LinearLayout l = new LinearLayout(activity);
         l.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = background(0xF2181C23, 0x40FFFFFF);
+        GradientDrawable bg = background(0xF20E1630, 0x40FFFFFF);
         bg.setCornerRadius(dp(12));
         l.setBackground(bg);
         l.setClickable(true);
@@ -225,9 +225,9 @@ final class PadEditor {
         v.setIncludeFontPadding(false);
         v.setSoundEffectsEnabled(false);
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_pressed}, background(0xFF2F7DE1, 0xFF8DB8F5));
-        bg.addState(new int[]{android.R.attr.state_selected}, background(0xFF174A8C, 0xFF8DB8F5));
-        bg.addState(new int[0], background(0xFF3A404A, 0xFF555C68));
+        bg.addState(new int[]{android.R.attr.state_pressed}, background(0xFF3F7FEA, 0xFF9CC0FF));
+        bg.addState(new int[]{android.R.attr.state_selected}, background(0xFF1D3F80, 0xFF9CC0FF));
+        bg.addState(new int[0], background(0xFF2C3A68, 0xFF4A5A91));
         v.setBackground(bg);
         v.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -285,7 +285,7 @@ final class PadEditor {
         bar.removeCallbacks(disarm);
         resetArmed = armed;
         reset.setText(armed ? "Sure?" : "Reset");
-        reset.setBackground(armed ? background(0xFFD9822B, 0xFFF5C58D) : background(0xFF3A404A, 0xFF555C68));
+        reset.setBackground(armed ? background(0xFFD9822B, 0xFFF5C58D) : background(0xFF2C3A68, 0xFF4A5A91));
         if (armed) {
             bar.postDelayed(disarm, RESET_TIMEOUT);
         }
@@ -423,7 +423,7 @@ final class PadEditor {
 
         LinearLayout box = panel();
         box.setPadding(padding, dp(4), padding - scrollRoom, padding);
-        GradientDrawable solid = background(0xFF181C23, 0x40FFFFFF);
+        GradientDrawable solid = background(0xFF0E1630, 0x40FFFFFF);
         solid.setCornerRadius(dp(12));
         box.setBackground(solid);
         LinearLayout header = row();

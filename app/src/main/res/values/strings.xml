@@ -16,6 +16,7 @@
     <string name="pcview_menu_header_offline">Offline</string>
     <string name="pcview_menu_header_unknown">Refreshing</string>
     <string name="pcview_menu_app_list">View All Apps</string>
+    <string name="files_browse">Browse files</string>
     <string name="pcview_menu_pair_pc">Pair with PC</string>
     <string name="pcview_menu_unpair_pc">Unpair</string>
     <string name="pcview_menu_send_wol">Send Wake-On-LAN request</string>
@@ -57,12 +58,12 @@
 
     <!-- Network test strings -->
     <string name="nettest_title_waiting">Testing Network Connection</string>
-    <string name="nettest_text_waiting">Moonlight is testing your network connection to determine if any required ports are blocked.\n\nThis may take a few seconds…</string>
+    <string name="nettest_text_waiting">rzgc-m is testing your network connection to determine if any required ports are blocked.\n\nThis may take a few seconds…</string>
     <string name="nettest_title_done">Network Test Complete</string>
-    <string name="nettest_text_success">Your network does not appear to be blocking Moonlight. If you still have trouble connecting, check your PC\'s firewall settings.\n\nIf you are trying to stream over the Internet, install the Moonlight Internet Hosting Tool on your PC and run the included Internet Streaming Tester to check your PC\'s Internet connection.</string>
-    <string name="nettest_text_inconclusive">The network test could not be performed because none of Moonlight\'s connection testing servers were reachable. Check your Internet connection or try again later.</string>
-    <string name="nettest_text_failure">Your device\'s current network connection seems to be blocking Moonlight. Streaming over the Internet may not work while connected to this network.\n\nThe following network ports were blocked:\n</string>
-    <string name="nettest_text_blocked">Your device\'s current network connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.</string>
+    <string name="nettest_text_success">Your network does not appear to be blocking rzgc-m. If you still have trouble connecting, check your PC\'s firewall settings.\n\nIf you are trying to stream over the Internet, install the Moonlight Internet Hosting Tool on your PC and run the included Internet Streaming Tester to check your PC\'s Internet connection.</string>
+    <string name="nettest_text_inconclusive">The network test could not be performed because none of the connection testing servers were reachable. Check your Internet connection or try again later.</string>
+    <string name="nettest_text_failure">Your device\'s current network connection seems to be blocking rzgc-m. Streaming over the Internet may not work while connected to this network.\n\nThe following network ports were blocked:\n</string>
+    <string name="nettest_text_blocked">Your device\'s current network connection is blocking rzgc-m. Streaming over the Internet may not work while connected to this network.</string>
 
     <!-- Pair messages -->
     <string name="pairing">Pairing…</string>
@@ -98,7 +99,7 @@
 	    Using remote desktop software can also cause this error. Try rebooting your machine or reinstalling GFE.
     </string>
     <string name="title_decoding_error">Video Decoder Crashed</string>
-    <string name="message_decoding_error">Moonlight has crashed due to an incompatibility with this device\'s video decoder. Try adjusting the streaming settings if the crashes continue.</string>
+    <string name="message_decoding_error">rzgc-m has crashed due to an incompatibility with this device\'s video decoder. Try adjusting the streaming settings if the crashes continue.</string>
     <string name="title_decoding_reset">Video Settings Reset</string>
     <string name="message_decoding_reset">Your device\'s video decoder continues to crash at your selected streaming settings. Your streaming settings have been reset to default.</string>
     <string name="error_usb_prohibited">USB access is prohibited by your device administrator. Check your Knox or MDM settings.</string>
@@ -208,12 +209,12 @@
     <string name="summary_seekbar_vibrate_fallback_strength">Amplify or reduce the vibration intensity on your device</string>
     <string name="suffix_seekbar_vibrate_fallback_strength">%</string>
     <string name="title_seekbar_deadzone">Adjust analog stick deadzone</string>
-    <string name="summary_seekbar_deadzone">Note: Some games can enforce a larger deadzone than what Moonlight is configured to use.</string>
+    <string name="summary_seekbar_deadzone">Note: Some games can enforce a larger deadzone than what rzgc-m is configured to use.</string>
     <string name="suffix_seekbar_deadzone">%</string>
     <string name="title_checkbox_xb1_driver">Xbox 360/One USB gamepad driver</string>
     <string name="summary_checkbox_xb1_driver">Enables a built-in USB driver for devices without native Xbox controller support</string>
     <string name="title_checkbox_usb_bind_all">Override native Xbox gamepad support</string>
-    <string name="summary_checkbox_usb_bind_all">Use Moonlight\'s USB driver for all supported gamepads, even if native Xbox controller support is present</string>
+    <string name="summary_checkbox_usb_bind_all">Use the built-in USB driver for all supported gamepads, even if native Xbox controller support is present</string>
     <string name="title_checkbox_mouse_emulation">Mouse emulation via gamepad</string>
     <string name="summary_checkbox_mouse_emulation">Long pressing the Start button will switch the gamepad into mouse mode</string>
     <string name="title_checkbox_flip_face_buttons">Flip face buttons</string>
@@ -256,7 +257,7 @@
     <string name="title_checkbox_enable_pip">Enable Picture-in-Picture observer mode</string>
     <string name="summary_checkbox_enable_pip">Allows the stream to be viewed (but not controlled) while multitasking</string>
     <string name="title_language_list">Language</string>
-    <string name="summary_language_list">Language to use for Moonlight</string>
+    <string name="summary_language_list">Language to use for rzgc-m</string>
     <string name="title_checkbox_small_icon_mode">Use small box art</string>
     <string name="summary_checkbox_small_icon_mode">Smaller box art in the app grid allows more apps to be visible on screen</string>
 
@@ -298,7 +299,7 @@
     <string name="toast_controller_type_changed">Gamepad type may be changed due to motion sensor emulation</string>
 
     <!-- Permission justification -->
-    <string name="local_network_rationale">Moonlight requires local network permissions to communicate with nearby hosts</string>
+    <string name="local_network_rationale">rzgc-m requires local network permissions to communicate with nearby hosts</string>
 
     <!-- Array strings -->
     <string name="resolution_360p">360p</string>
@@ -341,4 +342,37 @@
     <string name="clipboard_permission_missing">Clipboard sharing is blocked. Allow Clipboard Set and Clipboard Read for this device in Apollo\'s web page.</string>
     <string name="clipboard_private_skipped">The PC marked that copy as private, so it was not sent to this device.</string>
     <string name="clipboard_too_large">That copy is too large to share with the other device (the limit is 256 KB).</string>
+
+    <string name="background_channel">Stream in the background</string>
+    <string name="background_title">Still connected to %1$s</string>
+    <string name="background_text">Tap to go back to it</string>
+    <string name="background_disconnect">Disconnect</string>
+    <string name="title_background">Stay connected in the background</string>
+    <string name="summary_background">Switch to another app and come straight back to your PC. The stream slows right down and the sound stops while you are away. After this time it disconnects, and reconnects by itself when you return.</string>
+    <string name="background_off">Off, disconnect when I leave</string>
+    <string name="background_10">10 minutes</string>
+    <string name="background_30">30 minutes</string>
+    <string name="background_120">2 hours</string>
+    <string name="background_always">Until I disconnect</string>
+    <string name="reconnecting_title">Reconnecting</string>
+    <string name="reconnecting_text">Getting you back to %1$s…</string>
+    <string name="reconnecting_failed">Couldn\'t reach %1$s for a minute. Check that it is on and that this phone has internet.</string>
+    <string name="reconnecting_unstable">The connection keeps dropping right after it comes back. Try again in a moment.</string>
+    <string name="reconnecting_your_pc">your PC</string>
+    <string name="reconnecting_stop">Stop trying</string>
+    <string name="stream_stalled">Connection dropped, holding on…</string>
+
+    <string name="pc_more">More for this PC</string>
+    <string name="pc_settings">Settings</string>
+    <string name="pc_files">Files</string>
+    <string name="pc_open">Open desktop</string>
+    <string name="pc_continue">Go back to it</string>
+    <string name="pc_pair">Pair this PC</string>
+    <string name="pc_wake">Wake it up</string>
+    <string name="pc_wait">Looking for it…</string>
+    <string name="pc_status_ready">Ready</string>
+    <string name="pc_status_running">Ready, still open from last time</string>
+    <string name="pc_status_unpaired">Found, not paired yet</string>
+    <string name="pc_status_offline">Off, asleep or out of reach</string>
+    <string name="pc_status_searching">Checking if it is on</string>
 </resources>

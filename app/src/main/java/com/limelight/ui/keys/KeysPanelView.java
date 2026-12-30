@@ -175,6 +175,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     private OptionRow speedRow;
     private OptionRow zoomRow;
     private OptionRow zoomLockRow;
+    private OptionRow touchClickRow;
     private SliderView opacitySlider;
     private SliderView speedSlider;
     private KeyButton zoomReset;
@@ -397,7 +398,7 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
     private LiveTypingEditText createInput() {
         LiveTypingEditText field = new LiveTypingEditText(getContext());
         field.setSender(sender);
-        field.setHintTextColor(0xFF8A92A0);
+        field.setHintTextColor(0xFF8795C0);
         field.setTextColor(Color.WHITE);
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         field.setGravity(Gravity.CENTER_VERTICAL);
@@ -643,6 +644,17 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         shiftEnter = prefs.getBoolean(PREF_SHIFT_ENTER, false);
         input.setRaw(prefs.getBoolean(PREF_RAW_KEYBOARD, false));
 
+        page.addView(new OptionRow(getContext(), "PC files", "Look through, download and send files").withTrailing(
+                button("Open", KeyButton.TONE_KEY, new Runnable() {
+                    @Override
+                    public void run() {
+                        if (actions != null) {
+                            PanelActions target = actions;
+                            callbacks.onCloseRequested();
+                            target.browseFiles();
+                        }
+                    }
+                })));
         liveRow = option("Send as I type", "Off: write first, then tap Send", PREF_LIVE_TYPING, new OptionRow.Toggle() {
             @Override
             public void onToggle(boolean on) {
@@ -759,6 +771,16 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         });
         speedRow = new OptionRow(getContext(), "Look speed", "").withWideTrailing(speedSlider, 1.5f);
         page.addView(speedRow);
+        touchClickRow = new OptionRow(getContext(), "Click by touching the screen", "").withSwitch(new OptionRow.Toggle() {
+            @Override
+            public void onToggle(boolean on) {
+                if (actions != null) {
+                    actions.setTouchClickOn(on);
+                    refreshActions();
+                }
+            }
+        });
+        page.addView(touchClickRow);
         opacitySlider = new SliderView(getContext(), "Button visibility", 20, 100, 5, new SliderView.Listener() {
             @Override
             public void onValue(int value) {
@@ -953,6 +975,9 @@ public class KeysPanelView extends LinearLayout implements KeySender.Listener {
         opacityRow.setDetail(opacitySlider.getValue() + " %");
         speedSlider.setValue(actions.getLookSpeed());
         speedRow.setDetail(speedSlider.getValue() + " %");
+        touchClickRow.setChecked(actions.isTouchClickOn());
+        touchClickRow.setDetail(actions.isTouchClickOn() ? "Tap to click, hold still to keep it pressed"
+                : "Off: touching only moves the view");
         boolean zoom = actions.isZoomSupported();
         zoomRow.setVisibility(zoom ? VISIBLE : GONE);
         zoomLockRow.setVisibility(zoom ? VISIBLE : GONE);

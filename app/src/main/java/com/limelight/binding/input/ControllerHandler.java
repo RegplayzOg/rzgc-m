@@ -126,6 +126,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final Handler backgroundThreadHandler;
     private boolean hasGameController;
     private boolean stopped = false;
+    private volatile boolean asleep;
 
     private final PreferenceConfiguration prefConfig;
     private short currentControllers, initialControllers;
@@ -299,6 +300,39 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         sceManager.stop();
         backgroundHandlerThread.quit();
+    }
+
+    public void setAsleep(boolean asleep) {
+        if (stopped) {
+            return;
+        }
+        this.asleep = asleep;
+        if (!asleep) {
+            enableSensors();
+            return;
+        }
+        disableSensors();
+        deviceVibrator.cancel();
+        for (int i = 0; i < inputDeviceContexts.size(); i++) {
+            letGo(inputDeviceContexts.valueAt(i));
+        }
+        for (int i = 0; i < usbDeviceContexts.size(); i++) {
+            letGo(usbDeviceContexts.valueAt(i));
+        }
+    }
+
+    private void letGo(GenericControllerContext context) {
+        if (!context.assignedControllerNumber) {
+            return;
+        }
+        context.inputMap = 0;
+        context.leftTrigger = 0;
+        context.rightTrigger = 0;
+        context.leftStickX = 0;
+        context.leftStickY = 0;
+        context.rightStickX = 0;
+        context.rightStickY = 0;
+        sendControllerInputPacket(context);
     }
 
     public void disableSensors() {
@@ -2808,7 +2842,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                                       float rightStickX, float rightStickY,
                                       float leftTrigger, float rightTrigger) {
         GenericControllerContext context = usbDeviceContexts.get(controllerId);
-        if (context == null) {
+        if (context == null || asleep) {
             return;
         }
 

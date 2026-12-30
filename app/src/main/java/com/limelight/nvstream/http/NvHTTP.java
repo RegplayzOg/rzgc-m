@@ -48,6 +48,7 @@ import org.xmlpull.v1.XmlPullParserFactory;
 
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
+import com.limelight.files.RemoteFiles;
 import com.limelight.nvstream.ConnectionContext;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
@@ -511,6 +512,22 @@ public class NvHTTP {
 
     public ClipboardHttp createClipboardClient() throws IOException {
         return new ClipboardHttp(httpClientLongConnectTimeout.newBuilder()
+                .sslSocketFactory(new FreshTlsSocketFactory(keyManager, trustManager), trustManager)
+                .build(), getHttpsUrl(true));
+    }
+
+    public boolean setStreamBackground(boolean background) throws IOException {
+        try {
+            openHttpConnection(httpClientShortConnectTimeout, getHttpsUrl(true), "stream/background",
+                    "on=" + (background ? "1" : "0")).close();
+            return true;
+        } catch (FileNotFoundException e) {
+            return false;
+        }
+    }
+
+    public RemoteFiles createFilesClient() throws IOException {
+        return new RemoteFiles(httpClientLongConnectTimeout.newBuilder()
                 .sslSocketFactory(new FreshTlsSocketFactory(keyManager, trustManager), trustManager)
                 .build(), getHttpsUrl(true));
     }

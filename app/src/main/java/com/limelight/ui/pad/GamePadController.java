@@ -32,6 +32,7 @@ public class GamePadController {
     private static final String PREFS_NAME = "GamePad";
     private static final String PREF_ON = "on";
     private static final String PREF_OPACITY = "opacity";
+    private static final String PREF_TOUCH_CLICK = "touch_click";
     private static final String PREF_LOADOUTS = "loadouts";
     private static final String PREF_OLD_LAYOUT = "layout";
     private static final String PREF_OLD_LOOK = "look_speed";
@@ -119,7 +120,7 @@ public class GamePadController {
                 sendKey(code, down);
             }
         });
-        on = readBoolean();
+        on = readBoolean(PREF_ON, false);
         opacity = clampOpacity(readInt(PREF_OPACITY, DEFAULT_OPACITY));
         loadouts = PadLoadouts.load(readString(PREF_LOADOUTS), readString(PREF_OLD_LAYOUT),
                 readInt(PREF_OLD_LOOK, PadLoadouts.DEFAULT_LOOK));
@@ -134,11 +135,11 @@ public class GamePadController {
         });
     }
 
-    private boolean readBoolean() {
+    private boolean readBoolean(String name, boolean fallback) {
         try {
-            return prefs.getBoolean(PREF_ON, false);
+            return prefs.getBoolean(name, fallback);
         } catch (ClassCastException e) {
-            return false;
+            return fallback;
         }
     }
 
@@ -327,6 +328,14 @@ public class GamePadController {
             persist();
             notifyListener();
         }
+    }
+
+    public boolean isTouchClickOn() {
+        return readBoolean(PREF_TOUCH_CLICK, true);
+    }
+
+    public void setTouchClickOn(boolean on) {
+        prefs.edit().putBoolean(PREF_TOUCH_CLICK, on).apply();
     }
 
     private static int clampOpacity(int percent) {
