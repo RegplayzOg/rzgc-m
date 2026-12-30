@@ -1,25 +1,37 @@
+![rzgc-m: your PC on your phone](docs/pictures/hero.webp)
+
 # rzgc-m
 
 Your PC's desktop and files on your phone, over your home network or Tailscale. rzgc-m is a fork of [Moonlight for Android](https://github.com/moonlight-stream/moonlight-android), and it works with [Apollo](https://github.com/ClassicOldSong/Apollo) and [Sunshine](https://github.com/LizardByte/Sunshine).
 
-The version for Windows and Linux is [rzgc](https://github.com/RegplayzOg/rzgc).
+**[Download for Android](https://github.com/RegplayzOg/rzgc-m/releases/latest/download/rzgc-m.apk)** · **[Windows and Linux](https://github.com/RegplayzOg/rzgc)**
 
-![Your PCs, their folders and choosing files](docs/screens/app.png)
+## Play with keys and a mouse on the screen
 
-## What is different from Moonlight
+![The game controller over a PC game](docs/pictures/controller.webp)
+
+There is a WASD stick, jump, clicks and any key you add. You can press several buttons at once, and aim while you hold a key.
+
+![Loadouts and controller settings](docs/pictures/loadouts.webp)
+
+Save a loadout for each game and switch between them in the menu.
+
+## Your PC's files on your phone
+
+![Your PCs, their folders and choosing files](docs/pictures/files.webp)
+
+Look through the PC's folders, open pictures and text, and copy files in both directions. This needs a PC server with file support. The normal versions of Apollo and Sunshine don't have it yet.
+
+## What else is different from Moonlight
 
 - **One tap to your desktop.** There is no list of apps in between.
 - **A real keyboard.** A small floating button opens live typing, function keys, held keys and your own key combinations.
-- **A keyboard and mouse controller for games.** It has a WASD stick, jump, clicks and any key you add. You can press several buttons at once, aim while you hold a key, and save a loadout for each game.
 - **Pinch to zoom.** The picture stays where you leave it, so you can zoom in and type.
 - **It stays connected.** Switch to another app and come back to the same stream. If the network drops, it reconnects by itself.
 - **Home and Tailscale without pairing twice.** Each PC keeps all its addresses, and you can switch between them.
 - **Shared clipboard.** Text you copy on one device can be pasted on the other. This needs Apollo.
-- **A file browser.** Look through the PC's folders, open pictures and text, and copy files in both directions. This needs a PC server with file support. The normal versions of Apollo and Sunshine don't have it yet.
 
-![The game controller](docs/screens/controller.png)
-
-![Loadouts and controller settings](docs/screens/menu.png)
+<sub>The game in the pictures is [Carbon Agency](https://github.com/RegplayzOg/carbon-agency), a PS1-style horror game I made. The pictures are put together from the app's own screens, with sample names.</sub>
 
 ## Install
 
