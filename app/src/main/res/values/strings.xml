@@ -127,7 +127,7 @@
 
     <!-- General strings -->
     <string name="ip_hint">IP address of host PC</string>
-    <string name="searching_pc">Looking for your PC…\n\nIt has to be on and running Apollo or Sunshine. You can also add it with the plus button.</string>
+    <string name="searching_pc">Looking for your PC…\n\nIt has to be on and running rzgs, Apollo or Sunshine. You can also add it with the plus button.</string>
     <string name="yes">Yes</string>
     <string name="no">No</string>
     <string name="lost_connection">Lost connection to PC</string>
@@ -337,8 +337,8 @@
     <string name="title_checkbox_show_floating_keys">Show floating keys button</string>
     <string name="summary_checkbox_show_floating_keys">Show a movable button while streaming that opens a panel with a typing field, modifier keys, function keys and key combos</string>
     <string name="title_checkbox_clipboard_sync">Share the clipboard with the PC</string>
-    <string name="summary_checkbox_clipboard_sync">While streaming, text you copy on this device can be pasted on the PC, and text you copy on the PC can be pasted here. Needs an Apollo host.</string>
-    <string name="clipboard_permission_missing">Clipboard sharing is blocked. Allow Clipboard Set and Clipboard Read for this device in Apollo\'s web page.</string>
+    <string name="summary_checkbox_clipboard_sync">While streaming, text you copy on this device can be pasted on the PC, and text you copy on the PC can be pasted here. Needs rzgs or Apollo on the PC.</string>
+    <string name="clipboard_permission_missing">Clipboard sharing is blocked. On the PC, open the rzgs app, go to Devices, choose this phone and turn on the switches for copied text.</string>
     <string name="clipboard_private_skipped">The PC marked that copy as private, so it was not sent to this device.</string>
     <string name="clipboard_too_large">That copy is too large to share with the other device (the limit is 256 KB).</string>
 
@@ -374,4 +374,5 @@
     <string name="pc_status_unpaired">Found, not paired yet</string>
     <string name="pc_status_offline">Off, asleep or out of reach</string>
     <string name="pc_status_searching">Checking if it is on</string>
+    <string name="music_channel">Music from your PC</string>
 </resources>

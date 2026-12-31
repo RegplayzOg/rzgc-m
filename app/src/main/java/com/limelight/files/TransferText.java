@@ -22,14 +22,11 @@ public final class TransferText {
     }
 
     public static String detail(Transfers.Summary summary) {
-        StringBuilder out = new StringBuilder();
-        out.append(Sizes.size(summary.moved)).append(" of ").append(Sizes.size(summary.size));
-        if (summary.bytesPerSecond > 0) {
-            out.append("  ·  ").append(Sizes.size(summary.bytesPerSecond)).append("/s");
-            long left = Math.max(0, summary.size - summary.moved) / summary.bytesPerSecond;
-            out.append("  ·  ").append(Sizes.timeLeft(left));
+        if (summary.bytesPerSecond <= 0) {
+            return Sizes.size(summary.moved) + " of " + Sizes.size(summary.size);
         }
-        return out.toString();
+        long left = Math.max(0, summary.size - summary.moved) / summary.bytesPerSecond;
+        return Sizes.size(summary.bytesPerSecond) + "/s, " + Sizes.timeLeft(left);
     }
 
     public static String state(Transfer transfer) {

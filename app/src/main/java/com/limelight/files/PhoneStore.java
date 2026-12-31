@@ -8,23 +8,33 @@ import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.os.StatFs;
 import android.provider.MediaStore;
 import android.webkit.MimeTypeMap;
 
+import com.limelight.LimeLog;
+
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 
 public class PhoneStore {
-    public interface Target {
-        OutputStream stream();
+    public interface Target extends Download.Place {
+        String mark();
 
         Uri finish() throws IOException;
 
+        void keep();
+
         void discard();
     }
+
+    private static final String PART = ".part";
 
     private final Context context;
 
@@ -53,74 +63,174 @@ public class PhoneStore {
         }
     }
 
+    public Target reopen(String mark, String name, long least) {
+        Target target = null;
+        try {
+            if (mark.startsWith("content:")) {
+                target = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? new SharedTarget(Uri.parse(mark), least) : null;
+            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && new File(mark).length() >= least) {
+                target = new FileTarget(new File(mark), name);
+            }
+        } catch (IOException | RuntimeException e) {
+            LimeLog.info("The unfinished download is gone: " + e.getClass().getSimpleName());
+        }
+        return target;
+    }
+
+    public void forget(String mark) {
+        try {
+            if (mark.startsWith("content:")) {
+                context.getContentResolver().delete(Uri.parse(mark), null, null);
+            } else {
+                new File(mark).delete();
+            }
+        } catch (RuntimeException e) {
+            LimeLog.info("The unfinished download was already gone: " + e.getClass().getSimpleName());
+        }
+    }
+
     @TargetApi(Build.VERSION_CODES.Q)
     private Target inMediaStore(String name, String folder) throws IOException {
-        final ContentResolver resolver = context.getContentResolver();
+        ContentResolver resolver = context.getContentResolver();
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType(name));
         values.put(MediaStore.MediaColumns.RELATIVE_PATH,
                 Environment.DIRECTORY_DOWNLOADS + (folder.isEmpty() ? "" : "/" + folder));
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-        final Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         if (uri == null) {
             throw new IOException("No place for the file");
         }
-        final OutputStream stream = resolver.openOutputStream(uri, "w");
-        if (stream == null) {
-            resolver.delete(uri, null, null);
-            throw new IOException("The file did not open");
-        }
-        return new Target() {
-            @Override
-            public OutputStream stream() {
-                return stream;
-            }
-
-            @Override
-            public Uri finish() throws IOException {
-                stream.close();
-                ContentValues done = new ContentValues();
-                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                resolver.update(uri, done, null, null);
-                return uri;
-            }
-
-            @Override
-            public void discard() {
-                close(stream);
+        boolean open = false;
+        try {
+            Target target = new SharedTarget(uri, 0);
+            open = true;
+            return target;
+        } finally {
+            if (!open) {
                 resolver.delete(uri, null, null);
             }
-        };
+        }
     }
 
     private Target inDownloads(String name, String folder) throws IOException {
         File root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-        final File place = folder.isEmpty() ? root : new File(root, folder);
+        File place = folder.isEmpty() ? root : new File(root, folder);
         if (!place.isDirectory() && !place.mkdirs() && !place.isDirectory()) {
             throw new IOException("The folder could not be made");
         }
-        final File file = free(place, name);
-        final OutputStream stream = new FileOutputStream(file);
-        return new Target() {
-            @Override
-            public OutputStream stream() {
-                return stream;
+        synchronized (PhoneStore.class) {
+            File file = free(place, name + PART);
+            if (!file.createNewFile()) {
+                throw new IOException("The file could not be made");
             }
+            return new FileTarget(file, name);
+        }
+    }
 
-            @Override
-            public Uri finish() throws IOException {
-                stream.close();
-                MediaScannerConnection.scanFile(context, new String[]{file.getPath()}, null, null);
-                return FileProvider.phoneFile(context, file);
-            }
+    @TargetApi(Build.VERSION_CODES.Q)
+    private final class SharedTarget implements Target {
+        private final Uri uri;
+        private final ParcelFileDescriptor file;
+        private final FileOutputStream stream;
+        private final FileChannel channel;
 
-            @Override
-            public void discard() {
-                close(stream);
-                file.delete();
+        SharedTarget(Uri uri, long least) throws IOException {
+            this.uri = uri;
+            file = context.getContentResolver().openFileDescriptor(uri, "rw");
+            if (file == null) {
+                throw new IOException("The file did not open");
             }
-        };
+            stream = new FileOutputStream(file.getFileDescriptor());
+            channel = stream.getChannel();
+            if (channel.size() < least) {
+                close(channel);
+                close(file);
+                throw new IOException("The file is shorter than expected");
+            }
+        }
+
+        @Override
+        public void write(ByteBuffer data, long at) throws IOException {
+            channel.write(data, at);
+        }
+
+        @Override
+        public String mark() {
+            return uri.toString();
+        }
+
+        @Override
+        public Uri finish() throws IOException {
+            stream.close();
+            file.close();
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            context.getContentResolver().update(uri, done, null, null);
+            return uri;
+        }
+
+        @Override
+        public void keep() {
+            close(channel);
+            close(file);
+        }
+
+        @Override
+        public void discard() {
+            keep();
+            context.getContentResolver().delete(uri, null, null);
+        }
+    }
+
+    private final class FileTarget implements Target {
+        private final File part;
+        private final String name;
+        private final RandomAccessFile file;
+        private final FileChannel channel;
+
+        FileTarget(File part, String name) throws IOException {
+            this.part = part;
+            this.name = name;
+            file = new RandomAccessFile(part, "rw");
+            channel = file.getChannel();
+        }
+
+        @Override
+        public void write(ByteBuffer data, long at) throws IOException {
+            channel.write(data, at);
+        }
+
+        @Override
+        public String mark() {
+            return part.getPath();
+        }
+
+        @Override
+        public Uri finish() throws IOException {
+            file.close();
+            File whole;
+            synchronized (PhoneStore.class) {
+                whole = free(part.getParentFile(), name);
+                if (!part.renameTo(whole)) {
+                    throw new Problems.PhoneProblem(Problems.PHONE_WRITE, null);
+                }
+            }
+            MediaScannerConnection.scanFile(context, new String[]{whole.getPath()}, null, null);
+            return FileProvider.phoneFile(context, whole);
+        }
+
+        @Override
+        public void keep() {
+            close(file);
+        }
+
+        @Override
+        public void discard() {
+            keep();
+            part.delete();
+        }
     }
 
     static File free(File folder, String name) {
@@ -134,11 +244,11 @@ public class PhoneStore {
         return file;
     }
 
-    private static void close(OutputStream stream) {
+    private static void close(Closeable file) {
         try {
-            stream.close();
+            file.close();
         } catch (IOException e) {
-            e.printStackTrace();
+            LimeLog.warning("Closing a phone file failed: " + e.getMessage());
         }
     }
 }

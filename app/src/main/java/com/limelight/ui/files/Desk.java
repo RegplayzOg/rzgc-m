@@ -4,7 +4,7 @@ import com.limelight.files.RemoteFiles;
 
 import java.io.IOException;
 
-interface Desk {
+public interface Desk {
     interface Work<T> {
         T run(RemoteFiles files) throws IOException;
     }

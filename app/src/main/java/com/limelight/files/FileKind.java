@@ -7,7 +7,7 @@ public enum FileKind {
     FOLDER("Folder"),
     PICTURE("Picture", "jpg jpeg jpe jfif png gif webp bmp heic heif avif tif tiff ico svg psd raw cr2 nef arw dng"),
     VIDEO("Video", "mp4 m4v mkv webm mov avi wmv flv mpg mpeg ts m2ts 3gp ogv"),
-    SOUND("Sound", "mp3 m4a aac wav flac ogg oga opus wma mid midi aiff"),
+    SOUND("Music", "mp3 m4a aac wav flac ogg oga opus wma mid midi aiff"),
     PDF("PDF", "pdf"),
     DOCUMENT("Document", "doc docx odt rtf epub pages"),
     SHEET("Spreadsheet", "xls xlsx ods csv numbers"),
@@ -53,7 +53,16 @@ public enum FileKind {
         return !extension.isEmpty() && VIEWABLE.contains(" " + extension + " ");
     }
 
+    public static boolean isReadable(String name) {
+        FileKind kind = of(name);
+        return kind == TEXT || kind == SHEET && RemotePath.extension(name).equals("csv");
+    }
+
     public boolean hasPreview() {
-        return this == PICTURE || this == VIDEO || this == PDF;
+        return this == PICTURE || this == VIDEO || this == PDF || this == SOUND;
+    }
+
+    public boolean mayHavePreview() {
+        return hasPreview() || this == DOCUMENT || this == SHEET || this == SLIDES;
     }
 }

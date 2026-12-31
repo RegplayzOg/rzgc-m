@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
@@ -187,6 +188,21 @@
             android:excludeFromRecents="true"
             android:theme="@style/FilesOverStreamTheme"
             android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection" />
+        <activity
+            android:name=".ui.files.video.VideoActivity"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="false"
+            android:theme="@style/VideoTheme"
+            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection" />
+        <activity
+            android:name=".ui.files.video.VideoOverStreamActivity"
+            android:resizeableActivity="true"
+            android:excludeFromRecents="true"
+            android:enableOnBackInvokedCallback="false"
+            android:theme="@style/VideoOverStreamTheme"
+            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection" />
 
         <provider
             android:name=".files.FileProvider"
@@ -203,6 +219,10 @@
             android:name=".files.TransferService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".files.play.MusicService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <service
             android:name=".discovery.DiscoveryService"

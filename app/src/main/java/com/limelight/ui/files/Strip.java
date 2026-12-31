@@ -14,14 +14,14 @@ import android.widget.TextView;
 
 import com.limelight.ui.keys.PanelStyle;
 
-final class Strip extends LinearLayout {
+public final class Strip extends LinearLayout {
     private final TextView title;
     private final TextView detail;
     private final ProgressBar bar;
     private final TextView first;
     private final TextView second;
 
-    Strip(Context context) {
+    public Strip(Context context) {
         super(context);
         setOrientation(VERTICAL);
         setBackgroundColor(Parts.BAR);
@@ -47,7 +47,7 @@ final class Strip extends LinearLayout {
         setVisibility(GONE);
     }
 
-    static ProgressBar bar(Context context, int color) {
+    public static ProgressBar bar(Context context, int color) {
         ProgressBar bar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
         LayerDrawable look = new LayerDrawable(new Drawable[]{
                 Parts.round(context, PanelStyle.TRACK, 3),
@@ -59,18 +59,18 @@ final class Strip extends LinearLayout {
         return bar;
     }
 
-    void words(String top, String below) {
+    public void words(String top, String below) {
         title.setText(top);
         detail.setText(below);
         Parts.show(detail, below != null && !below.isEmpty());
     }
 
-    void progress(int percent) {
+    public void progress(int percent) {
         bar.setVisibility(percent < 0 ? INVISIBLE : VISIBLE);
         bar.setProgress(Math.max(0, percent));
     }
 
-    void buttons(String one, OnClickListener onOne, String two, OnClickListener onTwo) {
+    public void buttons(String one, OnClickListener onOne, String two, OnClickListener onTwo) {
         set(first, one, onOne);
         set(second, two, onTwo);
     }

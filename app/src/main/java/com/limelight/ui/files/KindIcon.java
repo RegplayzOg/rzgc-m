@@ -15,7 +15,7 @@ import com.limelight.files.RemotePath;
 
 import java.util.Locale;
 
-final class KindIcon extends Drawable {
+public final class KindIcon extends Drawable {
     private static final int FOLDER_BACK = 0xFF5E5E5E;
     private static final int FOLDER_FRONT = 0xFF8C8C8C;
     private static final int PAPER = 0xFF2A2A2A;
@@ -29,11 +29,11 @@ final class KindIcon extends Drawable {
     private final FileKind kind;
     private final String tag;
 
-    KindIcon(FileItem item) {
+    public KindIcon(FileItem item) {
         this(item.kind(), item.isFolder ? "" : RemotePath.extension(item.name));
     }
 
-    KindIcon(FileKind kind, String extension) {
+    public KindIcon(FileKind kind, String extension) {
         this.kind = kind;
         tag = extension.length() > 4 ? "" : extension.toUpperCase(Locale.ROOT);
         paint.setTextAlign(Paint.Align.CENTER);

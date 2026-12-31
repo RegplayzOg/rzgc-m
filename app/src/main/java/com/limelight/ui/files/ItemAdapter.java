@@ -10,7 +10,9 @@ import com.limelight.files.FileItem;
 import com.limelight.files.Sizes;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 final class ItemAdapter extends BaseAdapter {
@@ -23,7 +25,8 @@ final class ItemAdapter extends BaseAdapter {
     private final Set<String> chosen;
     private final Menu menu;
     private List<FileItem> items = new ArrayList<>();
-    private boolean grid;
+    private Map<String, Integer> percents = new HashMap<>();
+    private ItemView.Look look = ItemView.Look.LIST;
     private boolean results;
 
     ItemAdapter(Context context, Thumbs thumbs, Set<String> chosen, Menu menu) {
@@ -39,15 +42,23 @@ final class ItemAdapter extends BaseAdapter {
         notifyDataSetChanged();
     }
 
-    void setGrid(boolean on) {
-        grid = on;
+    void setLook(ItemView.Look value) {
+        look = value;
+    }
+
+    ItemView.Look getLook() {
+        return look;
+    }
+
+    void setPercents(Map<String, Integer> value) {
+        percents = value;
     }
 
     List<FileItem> getItems() {
         return items;
     }
 
-    static String date(Context context, long time) {
+    public static String date(Context context, long time) {
         return time <= 0 ? "" : DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_DATE
                 | DateUtils.FORMAT_SHOW_YEAR | DateUtils.FORMAT_ABBREV_MONTH | DateUtils.FORMAT_SHOW_TIME);
     }
@@ -56,7 +67,7 @@ final class ItemAdapter extends BaseAdapter {
         if (results) {
             return item.folder;
         }
-        if (grid) {
+        if (look != ItemView.Look.LIST) {
             return item.isFolder ? "Folder" : Sizes.size(item.size);
         }
         String date = date(context, item.modified);
@@ -66,13 +77,14 @@ final class ItemAdapter extends BaseAdapter {
 
     @Override
     public View getView(int position, View old, ViewGroup parent) {
-        ItemView view = old instanceof ItemView && ((ItemView) old).grid == grid ? (ItemView) old : new ItemView(context, grid);
+        ItemView view = old instanceof ItemView && ((ItemView) old).look == look ? (ItemView) old : new ItemView(context, look);
         FileItem item = items.get(position);
-        view.fill(item, words(item), chosen.contains(item.path()), !chosen.isEmpty());
+        Integer percent = percents.get(item.path());
+        view.fill(item, words(item), percent == null ? 0 : percent, chosen.contains(item.path()), !chosen.isEmpty());
         if (view.more != null) {
             view.more.setOnClickListener(v -> menu.onMore(item));
         }
-        thumbs.show(view.picture, item, grid ? ItemView.GRID_THUMB : ItemView.LIST_THUMB);
+        thumbs.show(view.picture, item, view.thumb());
         return view;
     }
 

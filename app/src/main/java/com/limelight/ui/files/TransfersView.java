@@ -25,7 +25,7 @@ import com.limelight.ui.keys.PanelStyle;
 import java.util.ArrayList;
 import java.util.List;
 
-final class TransfersView extends LinearLayout {
+public final class TransfersView extends LinearLayout {
     interface Actions {
         void close();
 
@@ -163,7 +163,7 @@ final class TransfersView extends LinearLayout {
         TextView title = Parts.text(context, 14, PanelStyle.TEXT);
         title.setText("Full speed while streaming");
         TextView detail = Parts.text(context, 12, PanelStyle.TEXT_DIM);
-        detail.setText("Off: files go slower while you stream, so the picture stays smooth");
+        detail.setText("Off: files leave room for the game, so its picture stays smooth");
         words.addView(title);
         words.addView(detail, Parts.spaced(context, Parts.FILL, Parts.WRAP, 0, 3));
         row.addView(words, Parts.rest());

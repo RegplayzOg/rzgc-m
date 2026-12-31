@@ -24,8 +24,6 @@ import okhttp3.Response;
 import okio.BufferedSink;
 
 public final class RemoteFiles {
-    public static final int CHUNK = 4 << 20;
-
     public static final String NO_FILES = "no_files";
     public static final String NOT_PAIRED = "not_paired";
     public static final String NO_PERMISSION = "no_permission";
@@ -154,7 +152,7 @@ public final class RemoteFiles {
     public RemoteFiles(OkHttpClient source, HttpUrl host) {
         base = host.newBuilder().addPathSegment("files").build();
         client = source.newBuilder()
-                .connectionPool(new ConnectionPool(4, KEEP_ALIVE_MS, TimeUnit.MILLISECONDS))
+                .connectionPool(new ConnectionPool(8, KEEP_ALIVE_MS, TimeUnit.MILLISECONDS))
                 .protocols(Collections.singletonList(Protocol.HTTP_1_1))
                 .followRedirects(false)
                 .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)

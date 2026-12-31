@@ -64,6 +64,11 @@ public final class RemotePath {
         return dot <= 0 || dot == name.length() - 1 ? "" : name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
     }
 
+    public static String stem(String name) {
+        String extension = extension(name);
+        return extension.isEmpty() ? name : name.substring(0, name.length() - extension.length() - 1);
+    }
+
     public static String cleanName(String name) {
         String out = name == null ? "" : name.replaceAll("[\\x00-\\x1F<>:\"/\\\\|?*]", "_").replaceAll("[. ]+$", "").trim();
         if (out.length() > 200) {

@@ -125,7 +125,8 @@ public class TransferService extends Service implements Transfers.Listener {
         Notification.Builder builder = builder().setOngoing(true).setOnlyAlertOnce(true);
         if (!summary.isBusy()) {
             return builder.setSmallIcon(android.R.drawable.stat_sys_download_done)
-                    .setContentTitle(summary.lent > 0 ? "Another app is using a file from your PC" : "PC files")
+                    .setContentTitle(summary.playing > 0 ? "Playing a video from your PC"
+                            : summary.lent > 0 ? "A file from your PC is open" : "PC files")
                     .build();
         }
         PendingIntent cancel = PendingIntent.getService(this, 0,

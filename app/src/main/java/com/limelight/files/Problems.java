@@ -37,7 +37,7 @@ public final class Problems {
             case RemoteFiles.NO_PERMISSION:
                 return "Allow files for this phone";
             case RemoteFiles.NO_FILES:
-                return "Apollo needs an update";
+                return "Update rzgs on the PC";
             case RemoteFiles.NOT_PAIRED:
                 return "Not paired any more";
             case "no_user":
@@ -56,10 +56,10 @@ public final class Problems {
     public static String text(String code) {
         switch (code) {
             case RemoteFiles.NO_PERMISSION:
-                return "On the PC, open Apollo's web page, go to PIN, tap the pen next to this phone and turn on "
-                        + "File Download and File Upload. Then try again.";
+                return "On the PC, open the rzgs app, go to Devices, choose this phone and turn on "
+                        + "\"Open and download files from this PC\". To send files too, turn on \"Send files to this PC\". Then try again.";
             case RemoteFiles.NO_FILES:
-                return "The Apollo on this PC can't share files yet. It needs the version with the file browser.";
+                return "The streaming app on this PC can't share files yet. Install the newest rzgs there, then try again.";
             case RemoteFiles.NOT_PAIRED:
                 return "The PC doesn't know this phone any more. Pair it again first.";
             case "no_user":

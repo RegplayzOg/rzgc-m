@@ -15,6 +15,8 @@ import com.limelight.nvstream.jni.MoonBridge;
 
 public class AndroidAudioRenderer implements AudioRenderer {
 
+    private static volatile boolean hushed;
+
     private final Context context;
     private final boolean enableAudioFx;
 
@@ -24,6 +26,10 @@ public class AndroidAudioRenderer implements AudioRenderer {
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
         this.enableAudioFx = enableAudioFx;
+    }
+
+    public static void setHushed(boolean on) {
+        hushed = on;
     }
 
     public void setMuted(boolean muted) {
@@ -209,7 +215,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void playDecodedAudio(short[] audioData) {
-        if (muted) {
+        if (muted || hushed) {
             return;
         }
 

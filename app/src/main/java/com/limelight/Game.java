@@ -3235,6 +3235,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionStatusUpdate(final int connectionStatus) {
+        Transfers.setStreamPoor(connectionStatus == MoonBridge.CONN_STATUS_POOR);
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -3279,6 +3280,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     stopConnection();
                     return;
                 }
+                Transfers.setStreamPoor(false);
+                Transfers.setStreamDelay(() -> (int) (MoonBridge.getEstimatedRttInfo() >> 32));
                 Transfers.setStreaming(!inBackground);
                 if (inBackground) {
                     slowDown();

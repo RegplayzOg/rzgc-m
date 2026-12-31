@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 
 import com.limelight.files.PcLink;
+import com.limelight.files.Transfers;
 
 public class FilesOverStreamActivity extends FilesActivity {
     public static void open(Activity stream, Intent streamIntent) {
@@ -16,5 +17,17 @@ public class FilesOverStreamActivity extends FilesActivity {
     @Override
     protected boolean isOverStream() {
         return true;
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Transfers.coverStream(true);
+    }
+
+    @Override
+    protected void onStop() {
+        Transfers.coverStream(false);
+        super.onStop();
     }
 }

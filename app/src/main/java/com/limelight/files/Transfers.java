@@ -13,15 +13,21 @@ import com.limelight.LimeLog;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class Transfers {
     public interface Listener {
         void onTransfersChanged(Summary summary);
+    }
+
+    public interface StreamDelay {
+        int milliseconds();
     }
 
     public static final class Summary {
@@ -38,6 +44,7 @@ public class Transfers {
         public boolean downloading;
         public boolean slowed;
         public int lent;
+        public int playing;
         public String problem;
 
         public boolean isBusy() {
@@ -51,18 +58,26 @@ public class Transfers {
 
     public static final String PREFS = "Files";
     public static final String PREF_FULL_SPEED = "full_speed_while_streaming";
-    public static final long STREAMING_LIMIT = 4L << 20;
 
-    private static final int LANES = 2;
+    private static final String UNFINISHED = "FilesUnfinished";
+    private static final long WEAK_PHONE = 160L << 20;
+    private static final int LANES = Runtime.getRuntime().maxMemory() < WEAK_PHONE ? 4 : 6;
+    private static final int LARGE_LANES = 2;
+    private static final long SMALL = 2L << 20;
     private static final int BUFFER = 64 << 10;
-    private static final long SEGMENT = 64L << 20;
     private static final int MAX_DEPTH = 40;
-    private static final int MAX_TRIES = 7;
+    private static final int MAX_TRIES = 8;
+    private static final int MOST_STARTS = 5;
     private static final long NOTICE_MS = 250;
-    private static final long SPEED_WINDOW_MS = 3000;
+    private static final long SPEED_WINDOW_MS = 1000;
+    private static final long DELAY_CHECK_MS = 1000;
 
+    private static final SpeedLimit room = new SpeedLimit();
+    private static final AtomicInteger covers = new AtomicInteger();
     private static Transfers instance;
     private static volatile boolean streaming;
+    private static volatile StreamDelay streamDelay;
+    private static volatile long speed;
 
     private final Context context;
     private final PhoneStore store;
@@ -75,9 +90,12 @@ public class Transfers {
     private boolean noticePosted;
     private long speedAt;
     private long speedMoved;
-    private long speed;
     private long movedEver;
     private int lent;
+    private int playing;
+    private volatile long delayAt;
+    private final Unfinished unfinished;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
 
     private final Runnable notice = new Runnable() {
         @Override
@@ -100,6 +118,8 @@ public class Transfers {
         this.context = context.getApplicationContext();
         this.store = store;
         prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        unfinished = new Unfinished(Notes.open(this.context, UNFINISHED));
+        pool.execute(() -> unfinished.clean(System.currentTimeMillis(), store::forget));
     }
 
     public static synchronized Transfers get(Context context) {
@@ -111,6 +131,22 @@ public class Transfers {
 
     public static void setStreaming(boolean on) {
         streaming = on;
+    }
+
+    public static void coverStream(boolean on) {
+        covers.addAndGet(on ? 1 : -1);
+    }
+
+    public static void setStreamDelay(StreamDelay delay) {
+        streamDelay = delay;
+    }
+
+    public static void onStreamTrouble() {
+        room.trouble(SystemClock.elapsedRealtime(), speed);
+    }
+
+    public static void setStreamPoor(boolean poor) {
+        room.setPoor(poor);
     }
 
     public void addListener(Listener listener) {
@@ -129,7 +165,7 @@ public class Transfers {
     public void add(List<Transfer> transfers) {
         synchronized (this) {
             if (!isBusy()) {
-                forgetFinished();
+                dropFinished(false);
             }
             all.addAll(transfers);
             startLanes();
@@ -141,11 +177,15 @@ public class Transfers {
         speed = 0;
         speedAt = SystemClock.elapsedRealtime();
         speedMoved = movedEver;
+        fillLanes();
+        postNotice();
+    }
+
+    private void fillLanes() {
         while (lanes < LANES) {
             lanes++;
             new Thread(this::work, "Files").start();
         }
-        postNotice();
     }
 
     public void lend(int by) {
@@ -156,6 +196,13 @@ public class Transfers {
         if (by > 0) {
             startService();
         }
+    }
+
+    public void lendToPlayer(int by) {
+        synchronized (this) {
+            playing += by;
+        }
+        lend(by);
     }
 
     protected void startService() {
@@ -197,13 +244,37 @@ public class Transfers {
         startService();
     }
 
-    public synchronized void forgetFinished() {
+    public void forgetFinished() {
+        dropFinished(true);
+    }
+
+    private synchronized void dropFinished(boolean alsoParts) {
         for (int i = all.size() - 1; i >= 0; i--) {
-            if (all.get(i).isOver()) {
-                letGo(all.remove(i));
+            Transfer transfer = all.get(i);
+            if (transfer.isOver()) {
+                all.remove(i);
+                letGo(transfer);
+                if (alsoParts && transfer.kind == Transfer.Kind.DOWNLOAD && transfer.state == Transfer.State.FAILED) {
+                    pool.execute(() -> dropPart(transfer));
+                }
             }
         }
         postNotice();
+    }
+
+    private void dropPart(Transfer transfer) {
+        Unfinished.Part part = unfinished.take(key(transfer), bootTime(), store::forget);
+        if (part != null) {
+            store.forget(part.mark);
+        }
+    }
+
+    private static String key(Transfer transfer) {
+        return Unfinished.key(transfer.pc.uuid, transfer.remote, transfer.phoneFolder);
+    }
+
+    private static long bootTime() {
+        return System.currentTimeMillis() - SystemClock.elapsedRealtime();
     }
 
     public synchronized boolean isBusy() {
@@ -218,6 +289,7 @@ public class Transfers {
     public synchronized Summary summary() {
         Summary out = new Summary();
         out.lent = lent;
+        out.playing = playing;
         for (Transfer transfer : all) {
             if (transfer.kind == Transfer.Kind.FOLDER) {
                 if (transfer.state == Transfer.State.RUNNING || transfer.state == Transfer.State.WAITING) {
@@ -256,13 +328,14 @@ public class Transfers {
             }
         }
         long now = SystemClock.elapsedRealtime();
-        if (now - speedAt >= SPEED_WINDOW_MS / (speed == 0 ? 4 : 1)) {
-            speed = (movedEver - speedMoved) * 1000 / Math.max(1, now - speedAt);
+        if (now - speedAt >= SPEED_WINDOW_MS) {
+            long fresh = (movedEver - speedMoved) * 1000 / Math.max(1, now - speedAt);
+            speed = speed == 0 ? fresh : (speed * 2 + fresh) / 3;
             speedMoved = movedEver;
             speedAt = now;
         }
         out.bytesPerSecond = speed;
-        out.slowed = limit() > 0 && out.isBusy();
+        out.slowed = isLimited() && out.isBusy();
         return out;
     }
 
@@ -273,13 +346,34 @@ public class Transfers {
         }
     }
 
+    private boolean isLimited() {
+        return streaming && covers.get() <= 0 && !prefs.getBoolean(PREF_FULL_SPEED, false);
+    }
+
     private long limit() {
-        return streaming && !prefs.getBoolean(PREF_FULL_SPEED, false) ? STREAMING_LIMIT : 0;
+        if (!isLimited()) {
+            return 0;
+        }
+        long now = SystemClock.elapsedRealtime();
+        StreamDelay delay = streamDelay;
+        if (delay != null && now - delayAt >= DELAY_CHECK_MS) {
+            delayAt = now;
+            room.delay(now, speed, delay.milliseconds());
+        }
+        return room.get(now, speed);
+    }
+
+    private static boolean isLarge(Transfer transfer) {
+        return transfer.kind != Transfer.Kind.FOLDER && (transfer.size < 0 || transfer.size >= SMALL);
     }
 
     private synchronized Transfer next() {
+        int large = 0;
         for (Transfer transfer : all) {
-            if (transfer.state == Transfer.State.WAITING) {
+            large += transfer.state == Transfer.State.RUNNING && isLarge(transfer) ? 1 : 0;
+        }
+        for (Transfer transfer : all) {
+            if (transfer.state == Transfer.State.WAITING && (large < LARGE_LANES || !isLarge(transfer))) {
                 transfer.state = Transfer.State.RUNNING;
                 return transfer;
             }
@@ -304,7 +398,8 @@ public class Transfers {
                 }
                 end(transfer, Transfer.State.DONE, null);
             } catch (IOException | RuntimeException e) {
-                LimeLog.warning("A transfer stopped: " + e.getClass().getSimpleName() + " " + Problems.code(e));
+                LimeLog.warning("A transfer stopped: " + e.getClass().getSimpleName() + " " + Problems.code(e)
+                        + (e.getCause() == null ? "" : " " + e.getCause().getClass().getSimpleName()));
                 end(transfer, Transfer.State.FAILED, Problems.code(e));
             }
         }
@@ -364,7 +459,7 @@ public class Transfers {
         if (Problems.isFinal(problem) || tries > MAX_TRIES) {
             throw problem;
         }
-        rest(transfer, Math.min(15000, 500L << tries));
+        rest(transfer, Math.min(15000, 250L << tries));
     }
 
     private void expand(Transfer folder) throws IOException {
@@ -389,57 +484,101 @@ public class Transfers {
         synchronized (this) {
             if (running(folder)) {
                 all.addAll(all.indexOf(folder) + 1, found);
+                fillLanes();
             }
         }
+    }
+
+    private Download.Watch watch(Transfer transfer, String key, PhoneStore.Target target) {
+        return new Download.Watch() {
+            @Override
+            public boolean running() {
+                return Transfers.this.running(transfer);
+            }
+
+            @Override
+            public void size(long total) {
+                transfer.size = total;
+            }
+
+            @Override
+            public void moved(int bytes) {
+                Transfers.this.moved(transfer, bytes);
+            }
+
+            @Override
+            public void hold(int bytes) {
+                Transfers.this.hold(transfer, bytes);
+            }
+
+            @Override
+            public void rest(long ms) {
+                Transfers.this.rest(transfer, ms);
+            }
+
+            @Override
+            public boolean limited() {
+                return isLimited();
+            }
+
+            @Override
+            public void kept(String tag, long total, Ranges done) {
+                if (total >= SMALL && running()) {
+                    unfinished.save(key, new Unfinished.Part(target.mark(), tag, done), System.currentTimeMillis(), bootTime());
+                }
+            }
+        };
     }
 
     private void download(Transfer transfer) throws IOException {
-        if (transfer.getSize() > store.freeSpace()) {
-            throw new Problems.PhoneProblem(Problems.PHONE_FULL, null);
-        }
-        PhoneStore.Target target = store.create(transfer.name, transfer.phoneFolder);
-        boolean done = false;
-        try {
-            byte[] buffer = new byte[BUFFER];
-            OutputStream out = target.stream();
-            String tag = null;
-            long at = 0;
-            int tries = 0;
-            boolean first = true;
-            while (running(transfer) && (first || at < transfer.size)) {
-                try (RemoteFiles.Part part = transfer.pc.files(context).open(transfer.remote, at, at + SEGMENT - 1, tag)) {
-                    tag = part.tag;
-                    transfer.size = part.total;
-                    first = false;
-                    int got;
-                    while (running(transfer) && (got = part.stream.read(buffer)) > 0) {
-                        save(out, buffer, got);
-                        at += got;
-                        tries = 0;
-                        moved(transfer, got);
-                        hold(transfer, got);
-                    }
-                } catch (IOException e) {
-                    pause(transfer, e, ++tries);
-                }
-            }
-            if (running(transfer)) {
-                transfer.result = target.finish();
-                done = true;
-            }
-        } finally {
-            if (!done) {
-                target.discard();
-            }
+        for (int starts = 1; running(transfer) && !fetch(transfer, starts < MOST_STARTS); starts++) {
+            rest(transfer, 250L << starts);
         }
     }
 
-    private static void save(OutputStream out, byte[] buffer, int length) throws IOException {
-        try {
-            out.write(buffer, 0, length);
-        } catch (IOException e) {
-            throw new Problems.PhoneProblem(Problems.PHONE_WRITE, e);
+    private boolean fetch(Transfer transfer, boolean mayStartOver) throws IOException {
+        String key = key(transfer);
+        Unfinished.Part part = unfinished.take(key, bootTime(), store::forget);
+        PhoneStore.Target target = part == null ? null : store.reopen(part.mark, transfer.name, part.done.end());
+        boolean again = target != null;
+        Ranges done = again ? part.done : new Ranges();
+        if (transfer.getSize() - done.total() > store.freeSpace()) {
+            if (again) {
+                target.discard();
+            }
+            throw new Problems.PhoneProblem(Problems.PHONE_FULL, null);
         }
+        if (!again) {
+            target = store.create(transfer.name, transfer.phoneFolder);
+        }
+        movedTo(transfer, done.total());
+        boolean over = false;
+        boolean keep = false;
+        boolean changed = false;
+        try {
+            new Download(transfer.pc.files(context), transfer.remote, target, watch(transfer, key, target), pool, done,
+                    again ? part.tag : null).run();
+            if (running(transfer)) {
+                transfer.result = target.finish();
+                over = true;
+            }
+        } catch (IOException e) {
+            changed = mayStartOver && Download.isChanged(e);
+            keep = !Problems.isFinal(e);
+            if (!changed) {
+                throw e;
+            }
+        } finally {
+            if (keep) {
+                target.keep();
+            } else {
+                unfinished.forget(key);
+                if (!over) {
+                    target.discard();
+                }
+            }
+        }
+        return !changed;
     }
 
     protected InputStream read(Uri source) throws IOException {
@@ -448,26 +587,6 @@ public class Transfers {
             throw new IOException("Nothing to read");
         }
         return in;
-    }
-
-    private static int fill(InputStream in, byte[] buffer, long left) throws IOException {
-        int wanted = (int) Math.min(buffer.length, left);
-        int length = 0;
-        try {
-            while (length < wanted) {
-                int got = in.read(buffer, length, wanted - length);
-                if (got < 0) {
-                    break;
-                }
-                length += got;
-            }
-        } catch (IOException e) {
-            throw new Problems.PhoneProblem(Problems.PHONE_READ, e);
-        }
-        if (length == 0 && left > 0) {
-            throw new Problems.PhoneProblem(Problems.PHONE_READ, null);
-        }
-        return length;
     }
 
     private long measure(Uri source) throws IOException {
@@ -484,71 +603,52 @@ public class Transfers {
 
     private void upload(Transfer transfer) throws IOException {
         String id = UUID.randomUUID().toString().replace("-", "");
-        boolean started = false;
-        boolean done = false;
-        InputStream in = null;
+        InputStream in;
         try {
-            byte[] chunk;
-            try {
-                if (transfer.size < 0) {
-                    transfer.size = measure(transfer.source);
-                }
-                in = read(transfer.source);
-                chunk = new byte[(int) Math.min(RemoteFiles.CHUNK, Math.max(1, transfer.size))];
-            } catch (IOException | RuntimeException e) {
-                throw new Problems.PhoneProblem(Problems.PHONE_READ, e);
+            if (transfer.size < 0) {
+                transfer.size = measure(transfer.source);
             }
-            long at = 0;
-            int length = fill(in, chunk, transfer.size);
-            int tries = 0;
-            while (running(transfer) && !done) {
-                try {
-                    RemoteFiles.Received got = null;
-                    if (tries > 0) {
-                        got = transfer.pc.files(context).uploaded(transfer.remote, transfer.name, id, transfer.size);
-                        if (got.name == null && got.have < at) {
-                            throw new RemoteFiles.Refused(409, "failed");
-                        }
+            in = read(transfer.source);
+        } catch (IOException | RuntimeException e) {
+            throw new Problems.PhoneProblem(Problems.PHONE_READ, e);
+        }
+        int most = (int) Math.min(Upload.SERVER_MOST, Runtime.getRuntime().maxMemory() / 24);
+        Upload upload = new Upload(transfer.pc.files(context), transfer.remote, transfer.name, id, transfer.size,
+                transfer.modified, in, new Upload.Watch() {
+                    @Override
+                    public boolean running() {
+                        return Transfers.this.running(transfer);
                     }
-                    if (got == null || got.name == null && got.have != at + length) {
-                        started = true;
-                        got = transfer.pc.files(context).upload(transfer.remote, transfer.name, id, at, transfer.size,
-                                transfer.modified, chunk, length, bytes -> {
-                                    if (!running(transfer)) {
-                                        throw new IOException("Cancelled");
-                                    }
-                                    moved(transfer, bytes);
-                                    hold(transfer, bytes);
-                                });
+
+                    @Override
+                    public void moved(int bytes) {
+                        Transfers.this.moved(transfer, bytes);
                     }
-                    if (got.name != null) {
-                        at = transfer.size;
-                        done = true;
-                    } else if (got.have == at + length) {
-                        at = got.have;
-                        length = fill(in, chunk, transfer.size - at);
-                    } else {
-                        throw new RemoteFiles.Refused(409, "failed");
+
+                    @Override
+                    public void movedTo(long at) {
+                        Transfers.this.movedTo(transfer, at);
                     }
-                    tries = 0;
-                    movedTo(transfer, at);
-                } catch (IOException e) {
-                    movedTo(transfer, at);
-                    if (!running(transfer)) {
-                        return;
+
+                    @Override
+                    public void hold(int bytes) {
+                        Transfers.this.hold(transfer, bytes);
                     }
-                    pause(transfer, e, ++tries);
-                }
-            }
+
+                    @Override
+                    public void rest(long ms) {
+                        Transfers.this.rest(transfer, ms);
+                    }
+                }, pool, most);
+        try {
+            upload.run();
         } finally {
-            if (in != null) {
-                try {
-                    in.close();
-                } catch (IOException e) {
-                    LimeLog.warning("Closing a sent file failed");
-                }
+            try {
+                in.close();
+            } catch (IOException e) {
+                LimeLog.warning("Closing a sent file failed");
             }
-            if (started && !done) {
+            if (upload.isStarted() && !upload.isFinished()) {
                 try {
                     transfer.pc.files(context).dropUpload(transfer.remote, id);
                 } catch (IOException e) {

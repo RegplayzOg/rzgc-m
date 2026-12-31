@@ -4,6 +4,7 @@ import android.content.Context;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -11,6 +12,8 @@ import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.TextView;
 
+import com.limelight.files.FileItem;
+import com.limelight.files.PcMemory;
 import com.limelight.files.RemoteFiles;
 import com.limelight.files.RemotePath;
 import com.limelight.files.Sizes;
@@ -18,22 +21,37 @@ import com.limelight.ui.keys.PanelStyle;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 final class HomeView extends ScrollView {
-    interface Opener {
-        void open(String path);
+    interface Host {
+        void go(String path);
+
+        void open(FileItem item);
+
+        void onRecent(FileItem item);
+
+        void onPlace(String path);
+
+        void clearRecent();
     }
 
     private static final int TILE_DP = 158;
+    private static final int RECENT_DP = 148;
+    private static final int MOST_RECENT = 12;
 
     private final LinearLayout page;
-    private final Opener opener;
+    private final Host host;
+    private final PcMemory memory;
+    private final Thumbs thumbs;
     private RemoteFiles.Places places;
     private int columns;
 
-    HomeView(Context context, Opener opener) {
+    HomeView(Context context, PcMemory memory, Thumbs thumbs, Host host) {
         super(context);
-        this.opener = opener;
+        this.memory = memory;
+        this.thumbs = thumbs;
+        this.host = host;
         page = Parts.column(context);
         int side = Parts.dp(this, 12);
         page.setPadding(side, Parts.dp(this, 4), side, Parts.dp(this, 24));
@@ -61,7 +79,13 @@ final class HomeView extends ScrollView {
         }
         columns = wanted;
         page.removeAllViews();
+        recent();
         List<View> tiles = new ArrayList<>();
+        for (String path : memory.pins()) {
+            tiles.add(pin(path));
+        }
+        section("Pinned", tiles, columns);
+        tiles.clear();
         for (RemoteFiles.Place place : places.places) {
             tiles.add(tile(place));
         }
@@ -71,6 +95,66 @@ final class HomeView extends ScrollView {
             tiles.add(drive(drive));
         }
         section("Drives", tiles, Math.max(1, columns / 2));
+    }
+
+    private void recent() {
+        List<FileItem> items = memory.recent();
+        if (items.isEmpty()) {
+            return;
+        }
+        LinearLayout top = Parts.row(getContext());
+        top.addView(Parts.heading(getContext(), "Recent"), Parts.rest());
+        TextView clear = Parts.text(getContext(), 13, PanelStyle.TEXT_DIM);
+        clear.setText("Clear");
+        clear.setGravity(Gravity.CENTER);
+        clear.setPadding(Parts.dp(this, 12), 0, Parts.dp(this, 12), 0);
+        clear.setBackground(Parts.press(getContext(), 0, 12));
+        clear.setFocusable(true);
+        clear.setContentDescription("Clear the recent files");
+        clear.setOnClickListener(v -> host.clearRecent());
+        top.addView(clear, new LinearLayout.LayoutParams(Parts.WRAP, Parts.dp(this, 40)));
+        page.addView(top, Parts.spaced(getContext(), Parts.FILL, Parts.WRAP, 4, 4));
+        HorizontalScrollView scroll = new HorizontalScrollView(getContext());
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        LinearLayout row = Parts.row(getContext());
+        row.setGravity(Gravity.TOP);
+        Map<String, Integer> percents = memory.percents();
+        for (int i = 0; i < Math.min(MOST_RECENT, items.size()); i++) {
+            row.addView(recent(items.get(i), percents.get(items.get(i).path())), new LinearLayout.LayoutParams(Parts.dp(this, RECENT_DP), Parts.WRAP));
+        }
+        scroll.addView(row);
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(Parts.FILL, Parts.WRAP);
+        wide.leftMargin = -page.getPaddingLeft();
+        wide.rightMargin = -page.getPaddingRight();
+        scroll.setPadding(page.getPaddingLeft(), 0, page.getPaddingRight(), 0);
+        page.addView(scroll, wide);
+    }
+
+    private View recent(FileItem item, Integer percent) {
+        ItemView view = new ItemView(getContext(), ItemView.Look.VIDEOS);
+        view.setPadding(Parts.dp(this, 4), Parts.dp(this, 4), Parts.dp(this, 4), Parts.dp(this, 8));
+        view.fill(item, RemotePath.name(item.folder), percent == null ? 0 : percent, false, false);
+        view.setBackground(Parts.press(getContext(), 0, 14));
+        view.setFocusable(true);
+        view.setOnClickListener(v -> host.open(item));
+        view.setOnLongClickListener(v -> {
+            host.onRecent(item);
+            return true;
+        });
+        thumbs.show(view.picture, item, ItemView.GRID_THUMB);
+        return view;
+    }
+
+    private View pin(String path) {
+        LinearLayout card = card(path, RemotePath.name(path) + ", pinned");
+        card.addView(glyph(Glyph.PIN));
+        TextView name = Parts.line(getContext(), 14, PanelStyle.TEXT, TextUtils.TruncateAt.MIDDLE);
+        name.setText(RemotePath.name(path));
+        LinearLayout.LayoutParams rest = Parts.rest();
+        rest.leftMargin = Parts.dp(this, 12);
+        card.addView(name, rest);
+        return card;
     }
 
     private void section(String title, List<View> tiles, int across) {
@@ -124,7 +208,11 @@ final class HomeView extends ScrollView {
         card.setPadding(side, Parts.dp(this, 10), side, Parts.dp(this, 10));
         card.setFocusable(true);
         card.setContentDescription(words);
-        card.setOnClickListener(v -> opener.open(path));
+        card.setOnClickListener(v -> host.go(path));
+        card.setOnLongClickListener(v -> {
+            host.onPlace(path);
+            return true;
+        });
         return card;
     }
 

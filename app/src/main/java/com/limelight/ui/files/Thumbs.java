@@ -7,7 +7,9 @@ import android.os.Looper;
 import android.util.LruCache;
 import android.widget.ImageView;
 
+import com.limelight.LimeLog;
 import com.limelight.files.FileItem;
+import com.limelight.files.FileKind;
 import com.limelight.files.Problems;
 import com.limelight.files.RemoteFiles;
 
@@ -19,8 +21,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
-final class Thumbs {
-    interface Source {
+public final class Thumbs {
+    public interface Source {
         RemoteFiles files() throws IOException;
     }
 
@@ -38,7 +40,7 @@ final class Thumbs {
         }
     };
 
-    Thumbs(Source source) {
+    public Thumbs(Source source) {
         this.source = source;
     }
 
@@ -46,7 +48,7 @@ final class Thumbs {
         return size + "|" + item.modified + "|" + item.size + "|" + item.path();
     }
 
-    void show(ImageView view, FileItem item, int size) {
+    public void show(ImageView view, FileItem item, int size) {
         String key = item.kind().hasPreview() && !item.onlineOnly ? key(item, size) : null;
         Bitmap known = key == null ? null : cache.get(key);
         if (known != null) {
@@ -71,7 +73,33 @@ final class Thumbs {
         }
     }
 
-    Bitmap known(FileItem item, int size) {
+    public void large(ImageView view, FileItem item, int size, Runnable found) {
+        view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        view.setImageDrawable(new KindIcon(item));
+        if (!item.kind().mayHavePreview() || item.onlineOnly) {
+            return;
+        }
+        try {
+            lanes.execute(() -> {
+                try {
+                    byte[] data = source.files().thumb(item.path(), size);
+                    Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
+                    if (bitmap != null) {
+                        main.post(() -> {
+                            view.setImageBitmap(bitmap);
+                            found.run();
+                        });
+                    }
+                } catch (IOException e) {
+                    LimeLog.info("No large preview: " + Problems.code(e));
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            LimeLog.info("The file screen is already closed");
+        }
+    }
+
+    public Bitmap known(FileItem item, int size) {
         return cache.get(key(item, size));
     }
 
@@ -88,6 +116,7 @@ final class Thumbs {
                     missing.add(key);
                     return;
                 }
+                bitmap = topOf(bitmap, item.kind());
                 cache.put(key, bitmap);
             } catch (IOException e) {
                 if (Problems.isFinal(e)) {
@@ -110,12 +139,18 @@ final class Thumbs {
         });
     }
 
+    private static Bitmap topOf(Bitmap bitmap, FileKind kind) {
+        int height = bitmap.getWidth() * 3 / 4;
+        return kind == FileKind.PICTURE || kind == FileKind.VIDEO || kind == FileKind.SOUND || bitmap.getHeight() <= height ? bitmap
+                : Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), height);
+    }
+
     private static void place(ImageView view, Bitmap bitmap) {
         view.setScaleType(ImageView.ScaleType.CENTER_CROP);
         view.setImageBitmap(bitmap);
     }
 
-    void close() {
+    public void close() {
         lanes.shutdownNow();
     }
 }
